@@ -1,6 +1,6 @@
 import React from 'react';
-import teacherImg from '../assets/teacher.jpg';
-import teacherMobileImg from '../assets/teacher-mobile.png';
+import teacherImg from '../assets/teacher.webp';
+import teacherMobileImg from '../assets/teacher-mobile.webp';
 
 const Hero = () => {
     return (
@@ -8,23 +8,19 @@ const Hero = () => {
             {/* Background Overlay */}
             <div className="absolute inset-0 bg-gradient-to-b from-shaolin-black/80 via-shaolin-black/60 to-shaolin-black z-10"></div>
 
-            {/* Background Image - Mobile */}
-            <div className="absolute inset-0 z-0 md:hidden">
+            {/* Background Image */}
+            <picture className="absolute inset-0 z-0">
+                <source media="(min-width: 768px)" srcSet={teacherImg} width={1008} height={1024} />
                 <img
                     src={teacherMobileImg}
                     alt="Master"
-                    className="w-full h-full object-cover object-right-top opacity-100"
+                    width={513}
+                    height={945}
+                    fetchPriority="high"
+                    decoding="async"
+                    className="w-full h-full object-cover object-right-top md:object-top opacity-100"
                 />
-            </div>
-
-            {/* Background Image - Desktop */}
-            <div className="absolute inset-0 z-0 hidden md:block">
-                <img
-                    src={teacherImg}
-                    alt="Master"
-                    className="w-full h-full object-cover object-top opacity-100"
-                />
-            </div>
+            </picture>
 
             <div className="container mx-auto px-4 relative z-20 text-center">
                 <h1 className="hidden md:block text-5xl md:text-7xl font-bold text-white mb-6 drop-shadow-lg">
@@ -38,7 +34,7 @@ const Hero = () => {
                     <a href="#contact" className="px-8 py-4 bg-shaolin-gold text-shaolin-black font-bold text-lg rounded hover:bg-yellow-500 transition-colors duration-300 uppercase tracking-wide">
                         Start Training
                     </a>
-                    <a href="#programs" className="px-8 py-4 border-2 border-shaolin-gold text-shaolin-gold font-bold text-lg rounded hover:bg-shaolin-gold hover:text-shaolin-black transition-all duration-300 uppercase tracking-wide">
+                    <a href="#programs" className="px-8 py-4 border-2 border-shaolin-gold text-shaolin-gold font-bold text-lg rounded hover:bg-shaolin-gold hover:text-shaolin-black transition-colors duration-300 uppercase tracking-wide">
                         View Programs
                     </a>
                 </div>

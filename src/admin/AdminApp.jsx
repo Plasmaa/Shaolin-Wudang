@@ -51,13 +51,57 @@ function AuthGate({ children }) {
 }
 
 export default function AdminApp() {
+  // Warm the page chunks after first paint so tab switches don't wait on the network.
+  useEffect(() => {
+    const id = setTimeout(() => {
+      import('./pages/Attendance.jsx');
+      import('./pages/Students.jsx');
+      import('./pages/StudentDetail.jsx');
+      import('./pages/Khata.jsx');
+      import('./pages/PartyStatement.jsx');
+      import('./pages/Dues.jsx');
+      import('./pages/More.jsx');
+    }, 2000);
+    return () => clearTimeout(id);
+  }, []);
+
   useEffect(() => {
     const link = document.createElement('link');
     link.rel = 'manifest';
     link.href = '/admin-manifest.webmanifest';
     document.head.appendChild(link);
+
+    // Bangla font is only needed inside the admin panel (public site is English).
+    const font = document.createElement('link');
+    font.rel = 'stylesheet';
+    font.href =
+      'https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;600;700&display=swap';
+    document.head.appendChild(font);
+
+    // Desktop browsers only open the native date picker from its tiny icon;
+    // open it from a click anywhere on the field instead.
+    const openPicker = (e) => {
+      const el = e.target;
+      if (
+        el instanceof HTMLInputElement &&
+        ['date', 'month', 'time', 'datetime-local'].includes(el.type) &&
+        !el.disabled &&
+        !el.readOnly &&
+        typeof el.showPicker === 'function'
+      ) {
+        try {
+          el.showPicker();
+        } catch {
+          // Picker already open or not allowed; the native behaviour still works.
+        }
+      }
+    };
+    document.addEventListener('click', openPicker);
+
     return () => {
       link.remove();
+      font.remove();
+      document.removeEventListener('click', openPicker);
     };
   }, []);
 

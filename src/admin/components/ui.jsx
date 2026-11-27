@@ -125,7 +125,7 @@ export function Modal({ open, onClose, title, children, footer }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80"
       role="dialog"
       aria-modal="true"
       aria-label={typeof title === 'string' ? title : undefined}

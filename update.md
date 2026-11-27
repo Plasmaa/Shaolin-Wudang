@@ -83,6 +83,9 @@ Worker (assets.run_worker_first: /api/*, SPA fallback for everything else)
 - Frontend: JS (not TS), function components, react-query, every visible string goes through `t()` with real Bangla in the matching i18n file. Numbers and dates go through the formatters. Mobile-first with tap targets ≥44px.
 - i18n is split per module so parallel work doesn't collide. Add keys to the module's own file.
 - Photos are private: served only through the authenticated `/api/photos/*` route, never public R2.
+- `student.reg_no` is labelled **"NID / Birth Certificate"** in the UI (`attendance.regPrefix`, `students.form.regNo` in `src/admin/i18n/students.js`); the DB column keeps the name `reg_no`. The CSV header is `nid_or_birth_certificate`.
+- Date inputs: `src/index.css` sets `color-scheme: dark` and a gold calendar icon. `AdminApp.jsx` has a document click listener calling `showPicker()` on date/month/time inputs, because desktop Chromium only opens the picker from its icon (this was the "date selection not working" bug).
+- Performance rules: public images are WebP in `src/assets` (the hero is one `<picture>`, so only one variant downloads). Font Awesome loads non-blocking (fontawesome+solid+brands only, SRI-pinned). The Noto Sans Bengali font is injected only by `AdminApp`. `public/_headers` makes `/assets/*` immutable for a year. Don't use `backdrop-blur` on fixed/sticky bars (janky on Android). Admin pages are `React.lazy`, and key chunks prefetch 2 s after load.
 
 ## 6. Commands
 - `npm install`

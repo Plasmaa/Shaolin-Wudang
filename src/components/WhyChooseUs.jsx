@@ -50,7 +50,7 @@ const WhyChooseUs = () => {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
                     {benefits.map((benefit, index) => (
-                        <div key={index} className="bg-shaolin-dark p-6 rounded-lg text-center hover:transform hover:-translate-y-2 transition-all duration-300 border border-transparent hover:border-shaolin-gold/30">
+                        <div key={index} className="bg-shaolin-dark p-6 rounded-lg text-center hover:-translate-y-2 transition-[transform,border-color] duration-300 will-change-transform border border-transparent hover:border-shaolin-gold/30">
                             <div className="w-16 h-16 bg-shaolin-gold/10 rounded-full flex items-center justify-center mx-auto mb-6 text-shaolin-gold">
                                 {benefit.icon}
                             </div>

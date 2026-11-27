@@ -1,6 +1,6 @@
 import React from 'react';
-import instructor1 from '../assets/instructor1.jpg';
-import instructor2 from '../assets/instructor2.jpg';
+import instructor1 from '../assets/instructor1.webp';
+import instructor2 from '../assets/instructor2.webp';
 
 const AboutUs = () => {
     return (
@@ -18,14 +18,22 @@ const AboutUs = () => {
                             <img
                                 src={instructor1}
                                 alt="GrandMaster Senna Shi De Feng"
-                                className="w-full h-full object-cover hover:scale-110 transition-transform duration-500"
+                                width={721}
+                                height={1000}
+                                loading="lazy"
+                                decoding="async"
+                                className="w-full h-full object-cover hover:scale-110 transition-transform duration-500 will-change-transform"
                             />
                         </div>
                         <div className="relative rounded-lg overflow-hidden border-2 border-shaolin-gold/30 transform -translate-y-8">
                             <img
                                 src={instructor2}
                                 alt="Instructor Md. Rezaul Karim"
-                                className="w-full h-full object-cover hover:scale-110 transition-transform duration-500"
+                                width={858}
+                                height={1000}
+                                loading="lazy"
+                                decoding="async"
+                                className="w-full h-full object-cover hover:scale-110 transition-transform duration-500 will-change-transform"
                             />
                         </div>
                     </div>

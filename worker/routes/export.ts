@@ -100,7 +100,7 @@ r.get('/export/:table', async (c) => {
       [
         'id',
         'sn',
-        'reg_no',
+        'nid_or_birth_certificate',
         'name',
         'gender',
         'dob',

@@ -176,7 +176,7 @@ export default function Attendance() {
       <PageHeader title={t('attendance.title')} subtitle={fmtDate(date)} />
 
       {/* Sticky Controls Header */}
-      <div className="sticky top-0 z-20 bg-shaolin-dark/95 backdrop-blur border border-shaolin-gold/25 rounded-xl p-3 space-y-3 shadow-lg shadow-black/40">
+      <div className="sticky top-0 z-20 bg-shaolin-dark border border-shaolin-gold/25 rounded-xl p-3 space-y-3 shadow-lg shadow-black/40">
         {/* Date navigation + live counter */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 flex-1 min-w-[220px]">

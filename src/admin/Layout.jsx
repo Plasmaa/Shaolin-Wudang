@@ -94,7 +94,7 @@ export default function Layout() {
       {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-shaolin-dark/95 backdrop-blur border-t border-shaolin-gold/20 pb-[env(safe-area-inset-bottom)]"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-shaolin-dark border-t border-shaolin-gold/20 pb-[env(safe-area-inset-bottom)]"
       >
         <div className="flex items-stretch">
           {MOBILE_TABS.map((tab) => (

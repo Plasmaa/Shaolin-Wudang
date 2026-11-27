@@ -21,7 +21,7 @@ const Branches = () => {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
                     {branches.map((branch, index) => (
-                        <div key={index} className="bg-shaolin-black p-8 rounded-lg border border-shaolin-gold/10 hover:border-shaolin-gold/50 transition-all duration-300 group">
+                        <div key={index} className="bg-shaolin-black p-8 rounded-lg border border-shaolin-gold/10 hover:border-shaolin-gold/50 transition-colors duration-300 group">
                             <h3 className="text-2xl font-bold text-white mb-4 group-hover:text-shaolin-gold transition-colors">{branch.name}</h3>
                             <div className="space-y-2 text-gray-400">
                                 <p className="flex items-start">

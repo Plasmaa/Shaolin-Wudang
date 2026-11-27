@@ -15,3 +15,21 @@ body {
   background-color: var(--color-shaolin-black);
   color: #f5f5f5;
 }
+
+/* Native date/month pickers: dark popup + visible gold calendar icon on the dark UI. */
+input[type='date'],
+input[type='month'],
+input[type='time'],
+input[type='datetime-local'] {
+  color-scheme: dark;
+  cursor: pointer;
+}
+
+input[type='date']::-webkit-calendar-picker-indicator,
+input[type='month']::-webkit-calendar-picker-indicator,
+input[type='time']::-webkit-calendar-picker-indicator,
+input[type='datetime-local']::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 1;
+  filter: invert(72%) sepia(52%) saturate(520%) hue-rotate(5deg) brightness(95%);
+}

@@ -826,7 +826,7 @@ export default function PartyStatement() {
       )}
 
       {/* Fixed Bottom Action Bar */}
-      <div className="fixed bottom-14 md:bottom-0 left-0 right-0 md:left-60 z-30 bg-shaolin-dark/95 backdrop-blur border-t border-shaolin-gold/20 px-4 py-2.5">
+      <div className="fixed bottom-14 md:bottom-0 left-0 right-0 md:left-60 z-30 bg-shaolin-dark border-t border-shaolin-gold/20 px-4 py-2.5">
         <div className="max-w-6xl mx-auto grid grid-cols-2 gap-3">
           <Button
             variant="danger"

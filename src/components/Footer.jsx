@@ -41,16 +41,16 @@ const Footer = () => {
 
                         <h4 className="text-xl font-bold text-white mb-4">Follow Us</h4>
                         <div className="flex space-x-4">
-                            <a href="https://www.facebook.com/shaolinkungfuacademybd" target="_blank" rel="noopener noreferrer" className="w-10 h-10 rounded-full bg-shaolin-gold/10 flex items-center justify-center text-shaolin-gold hover:bg-shaolin-gold hover:text-shaolin-black transition-all duration-300">
+                            <a href="https://www.facebook.com/shaolinkungfuacademybd" target="_blank" rel="noopener noreferrer" className="w-10 h-10 rounded-full bg-shaolin-gold/10 flex items-center justify-center text-shaolin-gold hover:bg-shaolin-gold hover:text-shaolin-black transition-colors duration-300">
                                 <i className="fa-brands fa-facebook-f text-lg"></i>
                             </a>
-                            <a href="https://instagram.com/shifu_rezasaady" target="_blank" rel="noopener noreferrer" className="w-10 h-10 rounded-full bg-shaolin-gold/10 flex items-center justify-center text-shaolin-gold hover:bg-shaolin-gold hover:text-shaolin-black transition-all duration-300">
+                            <a href="https://instagram.com/shifu_rezasaady" target="_blank" rel="noopener noreferrer" className="w-10 h-10 rounded-full bg-shaolin-gold/10 flex items-center justify-center text-shaolin-gold hover:bg-shaolin-gold hover:text-shaolin-black transition-colors duration-300">
                                 <i className="fa-brands fa-instagram text-lg"></i>
                             </a>
-                            <a href="https://youtube.com/@shifusaady4277" target="_blank" rel="noopener noreferrer" className="w-10 h-10 rounded-full bg-shaolin-gold/10 flex items-center justify-center text-shaolin-gold hover:bg-shaolin-gold hover:text-shaolin-black transition-all duration-300">
+                            <a href="https://youtube.com/@shifusaady4277" target="_blank" rel="noopener noreferrer" className="w-10 h-10 rounded-full bg-shaolin-gold/10 flex items-center justify-center text-shaolin-gold hover:bg-shaolin-gold hover:text-shaolin-black transition-colors duration-300">
                                 <i className="fa-brands fa-youtube text-lg"></i>
                             </a>
-                            <a href="https://www.tiktok.com/@mdrezaulkarim9267" target="_blank" rel="noopener noreferrer" className="w-10 h-10 rounded-full bg-shaolin-gold/10 flex items-center justify-center text-shaolin-gold hover:bg-shaolin-gold hover:text-shaolin-black transition-all duration-300">
+                            <a href="https://www.tiktok.com/@mdrezaulkarim9267" target="_blank" rel="noopener noreferrer" className="w-10 h-10 rounded-full bg-shaolin-gold/10 flex items-center justify-center text-shaolin-gold hover:bg-shaolin-gold hover:text-shaolin-black transition-colors duration-300">
                                 <i className="fa-brands fa-tiktok text-lg"></i>
                             </a>
                         </div>

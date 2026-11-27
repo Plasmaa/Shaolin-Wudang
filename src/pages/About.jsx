@@ -1,5 +1,5 @@
 import React from 'react';
-import masterPose from '../assets/master-pose.jpg';
+import masterPose from '../assets/master-pose.webp';
 
 const About = () => {
     return (
@@ -20,11 +20,13 @@ const About = () => {
                     <div className="w-full max-w-4xl aspect-video rounded-lg overflow-hidden border-2 border-shaolin-gold/30 shadow-2xl bg-black">
                         <iframe
                             src="https://www.facebook.com/plugins/video.php?height=476&href=https%3A%2F%2Fwww.facebook.com%2Fshaolinkungfuacademybd%2Fvideos%2F770699408862815%2F&show_text=false&width=476&t=0"
+                            title="Shaolin & Wudang Kung-Fu School Bangladesh Video"
                             width="100%"
                             height="100%"
                             style={{ border: 'none', overflow: 'hidden' }}
                             scrolling="no"
                             frameBorder="0"
+                            loading="lazy"
                             allowFullScreen={true}
                             allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
                         ></iframe>
@@ -38,7 +40,11 @@ const About = () => {
                             <img
                                 src={masterPose}
                                 alt="GrandMaster Pose"
-                                className="w-full h-full object-cover hover:scale-105 transition-transform duration-500"
+                                width={810}
+                                height={854}
+                                loading="lazy"
+                                decoding="async"
+                                className="w-full h-full object-cover hover:scale-105 transition-transform duration-500 will-change-transform"
                             />
                         </div>
                     </div>
