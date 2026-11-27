@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "shaolin-wudang",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "shaolin-wudang",
+      "database_id": "af5eba6c-4939-4b95-b928-708f460db3a6",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "PHOTOS",
+      "bucket_name": "shaolin-wudang-photos"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 0 1 * *"]
+  },
+  "observability": {
+    "enabled": true
+  }
+}

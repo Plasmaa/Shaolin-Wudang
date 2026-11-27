@@ -22,3 +22,10 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Cloudflare & secrets
+.admin-seed.sql
+.wrangler/
+.dev.vars*
+.env*
+.playwright-mcp/
