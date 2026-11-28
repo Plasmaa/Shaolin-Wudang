@@ -33,12 +33,12 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
-      - name: Set up Gradle 8.10.2
+      - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.10.2'
+          gradle-version: '8.11.1'
 
       - name: Resolve versionName
         shell: bash
@@ -80,7 +80,7 @@ jobs:
         run: |
           APK_PATH="android/app/build/outputs/apk/release/app-release.apk"
           test -f "$APK_PATH"
-          APKSIGNER="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/35.0.0/apksigner"
+          APKSIGNER="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/36.0.0/apksigner"
           "$APKSIGNER" verify --verbose "$APK_PATH"
 
       - name: Clean up decoded keystore

@@ -24,12 +24,12 @@ def hasReleaseSigning = [keystorePath, keystorePassword, keyAliasEnv, keyPasswor
 
 android {
     namespace 'bd.shaolinwudang.admin'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId 'bd.shaolinwudang.admin'
         minSdk 23
-        targetSdk 35
+        targetSdk 36
         versionCode resolvedVersionCode
         versionName resolvedVersionName
 

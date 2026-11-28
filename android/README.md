@@ -5,8 +5,8 @@ Minimal Kotlin-free Trusted Web Activity wrapper around `https://shaolin-wudang.
 ## Requirements
 
 - **JDK**: 17 (Temurin)
-- **Gradle**: `8.10.2` (no Gradle wrapper binaries are committed; CI installs Gradle via `gradle/actions/setup-gradle`)
-- **Android SDK**: `compileSdk 35`, `targetSdk 35`, `minSdk 23` (`platforms;android-35`, `build-tools;35.0.0`), Android Gradle Plugin `8.8.2`
+- **Gradle**: `8.11.1` (no Gradle wrapper binaries are committed; CI installs Gradle via `gradle/actions/setup-gradle`)
+- **Android SDK**: `compileSdk 36`, `targetSdk 36`, `minSdk 23` (`platforms;android-36`, `build-tools;36.0.0`), Android Gradle Plugin `8.9.1`
 
 ## Building Locally
 
