@@ -28,7 +28,7 @@ android {
 
     defaultConfig {
         applicationId 'bd.shaolinwudang.admin'
-        minSdk 23
+        minSdk 24
         targetSdk 36
         versionCode resolvedVersionCode
         versionName resolvedVersionName
