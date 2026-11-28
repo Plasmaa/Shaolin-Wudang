@@ -1,8 +1,9 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { newId } from '../../shared/ids';
 import type { AppEnv } from '../env';
 import { isDate } from '../lib/dates';
-import { err, parse } from '../lib/http';
+import { clientIdSchema, err, parse } from '../lib/http';
 
 const r = new Hono<AppEnv>();
 
@@ -11,6 +12,7 @@ const methodSchema = z.enum(['cash', 'bkash', 'nagad', 'bank']);
 const dateSchema = z.string().refine(isDate, 'Invalid date');
 
 const createTxnSchema = z.object({
+  id: clientIdSchema.optional(),
   date: dateSchema,
   direction: directionSchema,
   amount: z.number().int().positive(),
@@ -155,6 +157,13 @@ r.get('/txns', async (c) => {
 
 r.post('/txns', async (c) => {
   const body = parse(createTxnSchema, await c.req.json().catch(() => null));
+  if (body.id !== undefined) {
+    const existing = await loadTxn(c.env.DB, body.id);
+    if (existing) {
+      return c.json({ txn: existing });
+    }
+  }
+
   const partyId = body.party_id ?? null;
 
   if (partyId !== null) {
@@ -165,16 +174,17 @@ r.post('/txns', async (c) => {
     if (!party) return err(c, 404, 'not_found');
   }
 
+  const id = body.id ?? newId();
   const note = normalizeNote(body.note);
-  const res = await c.env.DB
+  await c.env.DB
     .prepare(
-      `INSERT INTO txn (date, direction, amount, category, method, party_id, sale_id, note)
-       VALUES (?, ?, ?, ?, ?, ?, NULL, ?)`,
+      `INSERT INTO txn (id, date, direction, amount, category, method, party_id, sale_id, note)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
     )
-    .bind(body.date, body.direction, body.amount, body.category, body.method, partyId, note)
+    .bind(id, body.date, body.direction, body.amount, body.category, body.method, partyId, note)
     .run();
 
-  const txn = await loadTxn(c.env.DB, Number(res.meta.last_row_id));
+  const txn = await loadTxn(c.env.DB, id);
   return c.json({ txn });
 });
 

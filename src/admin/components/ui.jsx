@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { fmtMoney } from '../i18n/index.jsx';
+import { usePhoto } from '../offline/photos.js';
 
 const BUTTON_VARIANTS = {
   primary:
@@ -213,7 +214,8 @@ export function ConfirmDialog({
   );
 }
 
-export function Avatar({ photoUrl, name = '', size = 'md', className = '' }) {
+export function Avatar({ photoUrl, studentId, name = '', size = 'md', className = '' }) {
+  const resolvedUrl = usePhoto(studentId, photoUrl);
   const dims =
     size === 'sm' ? 'w-8 h-8 text-xs' : size === 'lg' ? 'w-14 h-14 text-lg' : 'w-10 h-10 text-sm';
   const initials = String(name)
@@ -223,10 +225,10 @@ export function Avatar({ photoUrl, name = '', size = 'md', className = '' }) {
     .map((p) => p[0]?.toUpperCase() || '')
     .join('') || '?';
 
-  if (photoUrl) {
+  if (resolvedUrl) {
     return (
       <img
-        src={photoUrl}
+        src={resolvedUrl}
         alt={name}
         className={`${dims} rounded-full object-cover border border-shaolin-gold/30 shrink-0 ${className}`}
       />

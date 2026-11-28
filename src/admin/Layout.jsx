@@ -1,9 +1,11 @@
-import React from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import React, { useState } from 'react';
+import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { post } from './api.js';
-import { useLang, useT } from './i18n/index.jsx';
-import { Button } from './components/ui.jsx';
+import { useFmt, useLang, useT } from './i18n/index.jsx';
+import { Button, Modal } from './components/ui.jsx';
+import { logoutAndReset } from './offline/runtime.js';
+import { useSyncStatus } from './offline/status.js';
+import { pendingCount, syncNow } from './offline/sync.js';
 
 const SIDEBAR_ITEMS = [
   { to: '/admin', key: 'nav.dashboard', icon: 'fa-solid fa-chart-line', end: true },
@@ -25,20 +27,80 @@ const MOBILE_TABS = [
   { to: '/admin/more', key: 'nav.more', icon: 'fa-solid fa-bars' },
 ];
 
+function SyncPill({ compact = false }) {
+  const t = useT();
+  const { fmtNum } = useFmt();
+  const { online, syncing, pending, failed } = useSyncStatus();
+
+  let label = t('offline.pillSynced');
+  let tone = 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+
+  if (failed > 0) {
+    label = t('offline.pillFailed', { count: fmtNum(failed) });
+    tone = 'bg-red-500/15 text-red-300 border-red-500/40';
+  } else if (syncing) {
+    label = t('offline.pillSyncing');
+    tone = 'bg-shaolin-gold/15 text-shaolin-gold border-shaolin-gold/40';
+  } else if (!online) {
+    label = t('offline.pillOfflinePending', { count: fmtNum(pending) });
+    tone = 'bg-amber-500/15 text-amber-300 border-amber-500/35';
+  } else if (pending > 0) {
+    label = t('offline.pillPending', { count: fmtNum(pending) });
+    tone = 'bg-amber-500/15 text-amber-300 border-amber-500/35';
+  }
+
+  return (
+    <Link
+      to="/admin/sync"
+      className={`inline-flex items-center justify-center gap-1.5 rounded-full border font-medium transition-colors ${tone} ${
+        compact ? 'px-3 py-1 text-xs min-h-8 shadow-sm' : 'w-full px-3 min-h-10 text-xs'
+      }`}
+    >
+      {syncing && <i className="fa-solid fa-arrows-rotate animate-spin text-[11px]" />}
+      <span className="truncate">{label}</span>
+    </Link>
+  );
+}
+
 export default function Layout() {
   const t = useT();
+  const { fmtNum } = useFmt();
   const { lang, toggleLang } = useLang();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { pending } = useSyncStatus();
+
+  const [logoutModalOpen, setLogoutModalOpen] = useState(false);
+  const [logoutBusy, setLogoutBusy] = useState(false);
 
   async function handleLogout() {
-    try {
-      await post('/auth/logout');
-    } catch {
-      // Ignore logout network failure and clear auth state
+    const count = await pendingCount();
+    if (count > 0) {
+      setLogoutModalOpen(true);
+      return;
     }
-    queryClient.removeQueries({ queryKey: ['auth'] });
-    navigate('/admin/login', { replace: true });
+    await logoutAndReset(queryClient);
+  }
+
+  async function handleSyncBeforeLogout() {
+    setLogoutBusy(true);
+    try {
+      await syncNow();
+      const remaining = await pendingCount();
+      if (remaining === 0) {
+        await logoutAndReset(queryClient);
+      }
+    } finally {
+      setLogoutBusy(false);
+    }
+  }
+
+  async function handleForceLogout() {
+    setLogoutBusy(true);
+    try {
+      await logoutAndReset(queryClient);
+    } finally {
+      setLogoutBusy(false);
+    }
   }
 
   return (
@@ -73,11 +135,16 @@ export default function Layout() {
         </nav>
 
         <div className="p-3 border-t border-shaolin-gold/20 space-y-2">
+          <SyncPill />
           <Button variant="secondary" onClick={toggleLang} className="w-full justify-start">
             <i className="fa-solid fa-language w-5 text-center" />
             <span>{lang === 'en' ? t('common.bangla') : t('common.english')}</span>
           </Button>
-          <Button variant="ghost" onClick={handleLogout} className="w-full justify-start text-red-400 hover:text-red-300">
+          <Button
+            variant="ghost"
+            onClick={handleLogout}
+            className="w-full justify-start text-red-400 hover:text-red-300"
+          >
             <i className="fa-solid fa-right-from-bracket w-5 text-center" />
             <span>{t('nav.logout')}</span>
           </Button>
@@ -86,6 +153,11 @@ export default function Layout() {
 
       {/* Main Content */}
       <div className="md:pl-60 min-h-screen">
+        {/* Mobile top-right sync chip above content */}
+        <div className="md:hidden flex justify-end px-4 pt-3 -mb-2">
+          <SyncPill compact />
+        </div>
+
         <main className="max-w-6xl mx-auto px-4 py-5 pb-24 md:py-7 md:pb-8">
           <Outlet />
         </main>
@@ -114,6 +186,34 @@ export default function Layout() {
           ))}
         </div>
       </nav>
+
+      <Modal
+        open={logoutModalOpen}
+        onClose={() => !logoutBusy && setLogoutModalOpen(false)}
+        title={t('offline.logoutPendingTitle')}
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => setLogoutModalOpen(false)}
+              disabled={logoutBusy}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button onClick={handleSyncBeforeLogout} loading={logoutBusy}>
+              <i className="fa-solid fa-arrows-rotate" />
+              {t('offline.syncNow')}
+            </Button>
+            <Button variant="danger" onClick={handleForceLogout} disabled={logoutBusy}>
+              {t('offline.logoutAnyway')}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-gray-300">
+          {t('offline.logoutPendingMessage', { count: fmtNum(pending) })}
+        </p>
+      </Modal>
     </div>
   );
 }

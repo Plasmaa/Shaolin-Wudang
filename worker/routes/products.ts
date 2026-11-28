@@ -1,8 +1,9 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { newId } from '../../shared/ids';
 import type { AppEnv } from '../env';
 import { isDate } from '../lib/dates';
-import { err, parse } from '../lib/http';
+import { clientIdSchema, err, parse } from '../lib/http';
 
 const r = new Hono<AppEnv>();
 
@@ -11,6 +12,7 @@ const methodSchema = z.enum(['cash', 'bkash', 'nagad', 'bank']);
 const activeFilterSchema = z.enum(['1', '0', 'all']);
 
 const createProductSchema = z.object({
+  id: clientIdSchema.optional(),
   name_en: z.string().trim().min(1),
   name_bn: z.string().trim().nullable().optional(),
   cost_price: z.number().int().nonnegative(),
@@ -30,6 +32,7 @@ const updateProductSchema = z.object({
 
 const stockMoveSchema = z
   .object({
+    txn_id: clientIdSchema.optional(),
     date: dateSchema,
     qty: z.number().int(),
     reason: z.enum(['purchase', 'adjust']),
@@ -55,6 +58,9 @@ const stockMoveSchema = z
   });
 
 const createSaleSchema = z.object({
+  id: clientIdSchema.optional(),
+  charge_id: clientIdSchema.optional(),
+  txn_id: clientIdSchema.optional(),
   date: dateSchema,
   party_id: z.number().int().positive().nullable().optional(),
   items: z
@@ -172,6 +178,37 @@ async function loadSaleItemsMap(
   return map;
 }
 
+async function loadSale(db: D1Database, saleId: number) {
+  const saleRow = await db
+    .prepare(
+      `SELECT
+         s.id,
+         s.date,
+         s.party_id,
+         p.name AS party_name,
+         s.total,
+         COALESCE((SELECT SUM(t.amount) FROM txn t WHERE t.sale_id = s.id AND t.direction = 'in'), 0) AS paid,
+         s.note
+       FROM sale s
+       LEFT JOIN party p ON p.id = s.party_id
+       WHERE s.id = ?`,
+    )
+    .bind(saleId)
+    .first<SaleRow>();
+  if (!saleRow) return null;
+  const itemsMap = await loadSaleItemsMap(db, [saleId]);
+  return {
+    id: saleRow.id,
+    date: saleRow.date,
+    party_id: saleRow.party_id,
+    party_name: saleRow.party_name,
+    total: saleRow.total,
+    paid: Number(saleRow.paid) || 0,
+    note: saleRow.note,
+    items: itemsMap.get(saleId) ?? [],
+  };
+}
+
 r.get('/products', async (c) => {
   const rawActive = (c.req.query('active') ?? '1').trim() || '1';
   const activeFilter = parse(activeFilterSchema, rawActive);
@@ -194,14 +231,23 @@ r.get('/products', async (c) => {
 
 r.post('/products', async (c) => {
   const body = parse(createProductSchema, await c.req.json().catch(() => null));
+  if (body.id !== undefined) {
+    const existing = await loadProduct(c.env.DB, body.id);
+    if (existing) {
+      return c.json({ product: toProduct(existing) });
+    }
+  }
+
+  const id = body.id ?? newId();
   const nameBn = normalizeNullable(body.name_bn);
 
-  const res = await c.env.DB
+  await c.env.DB
     .prepare(
-      `INSERT INTO product (name_en, name_bn, cost_price, sell_price, stock_qty, low_stock_at, active)
-       VALUES (?, ?, ?, ?, ?, ?, 1)`,
+      `INSERT INTO product (id, name_en, name_bn, cost_price, sell_price, stock_qty, low_stock_at, active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
     )
     .bind(
+      id,
       body.name_en,
       nameBn,
       body.cost_price,
@@ -211,7 +257,7 @@ r.post('/products', async (c) => {
     )
     .run();
 
-  const row = await loadProduct(c.env.DB, Number(res.meta.last_row_id));
+  const row = await loadProduct(c.env.DB, id);
   return c.json({ product: toProduct(row!) });
 });
 
@@ -276,6 +322,16 @@ r.post('/products/:id/stock', async (c) => {
   const existing = await loadProduct(c.env.DB, id);
   if (!existing) return err(c, 404, 'not_found');
 
+  if (body.reason === 'purchase' && body.txn_id !== undefined) {
+    const existingTxn = await c.env.DB
+      .prepare('SELECT id FROM txn WHERE id = ?')
+      .bind(body.txn_id)
+      .first<{ id: number }>();
+    if (existingTxn) {
+      return c.json({ product: toProduct(existing) });
+    }
+  }
+
   const note = normalizeNullable(body.note);
   const stmts: D1PreparedStatement[] = [];
 
@@ -288,19 +344,19 @@ r.post('/products/:id/stock', async (c) => {
         .bind(body.qty, unitCost, id),
       c.env.DB
         .prepare(
-          `INSERT INTO stock_move (product_id, date, qty_delta, reason, unit_cost, sale_id, note)
-           VALUES (?, ?, ?, 'purchase', ?, NULL, ?)`,
+          `INSERT INTO stock_move (id, product_id, date, qty_delta, reason, unit_cost, sale_id, note)
+           VALUES (?, ?, ?, ?, 'purchase', ?, NULL, ?)`,
         )
-        .bind(id, body.date, body.qty, unitCost, note),
+        .bind(newId(), id, body.date, body.qty, unitCost, note),
     );
     if (totalCost > 0) {
       stmts.push(
         c.env.DB
           .prepare(
-            `INSERT INTO txn (date, direction, amount, category, method, party_id, sale_id, note)
-             VALUES (?, 'out', ?, 'stock_purchase', ?, NULL, NULL, ?)`,
+            `INSERT INTO txn (id, date, direction, amount, category, method, party_id, sale_id, note)
+             VALUES (?, ?, 'out', ?, 'stock_purchase', ?, NULL, NULL, ?)`,
           )
-          .bind(body.date, totalCost, body.method, note),
+          .bind(body.txn_id ?? newId(), body.date, totalCost, body.method, note),
       );
     }
   } else {
@@ -310,10 +366,10 @@ r.post('/products/:id/stock', async (c) => {
         .bind(body.qty, id),
       c.env.DB
         .prepare(
-          `INSERT INTO stock_move (product_id, date, qty_delta, reason, unit_cost, sale_id, note)
-           VALUES (?, ?, ?, 'adjust', 0, NULL, ?)`,
+          `INSERT INTO stock_move (id, product_id, date, qty_delta, reason, unit_cost, sale_id, note)
+           VALUES (?, ?, ?, ?, 'adjust', 0, NULL, ?)`,
         )
-        .bind(id, body.date, body.qty, note),
+        .bind(newId(), id, body.date, body.qty, note),
     );
   }
 
@@ -406,6 +462,15 @@ r.get('/sales', async (c) => {
 
 r.post('/sales', async (c) => {
   const body = parse(createSaleSchema, await c.req.json().catch(() => null));
+  const db = c.env.DB;
+
+  if (body.id !== undefined) {
+    const existingSale = await loadSale(db, body.id);
+    if (existingSale) {
+      return c.json({ sale: existingSale });
+    }
+  }
+
   const partyId = body.party_id ?? null;
   const note = normalizeNullable(body.note);
 
@@ -418,7 +483,7 @@ r.post('/sales', async (c) => {
   }
 
   if (partyId !== null) {
-    const party = await c.env.DB
+    const party = await db
       .prepare('SELECT id FROM party WHERE id = ?')
       .bind(partyId)
       .first<{ id: number }>();
@@ -435,7 +500,7 @@ r.post('/sales', async (c) => {
   for (let i = 0; i < uniqueProductIds.length; i += CHUNK_SIZE) {
     const chunk = uniqueProductIds.slice(i, i + CHUNK_SIZE);
     const placeholders = chunk.map(() => '?').join(', ');
-    const { results } = await c.env.DB
+    const { results } = await db
       .prepare(
         `SELECT id, name_en, name_bn, cost_price, sell_price, stock_qty, low_stock_at, active
          FROM product
@@ -460,11 +525,14 @@ r.post('/sales', async (c) => {
     return err(c, 400, 'insufficient_stock', insufficientIds);
   }
 
-  const db = c.env.DB;
+  const saleId = body.id ?? newId();
+  const chargeId = body.charge_id ?? newId();
+  const txnId = body.txn_id ?? newId();
+
   const stmts: D1PreparedStatement[] = [
     db
-      .prepare('INSERT INTO sale (party_id, date, total, note) VALUES (?, ?, ?, ?)')
-      .bind(partyId, body.date, total, note),
+      .prepare('INSERT INTO sale (id, party_id, date, total, note) VALUES (?, ?, ?, ?, ?)')
+      .bind(saleId, partyId, body.date, total, note),
   ];
 
   for (const item of body.items) {
@@ -472,10 +540,10 @@ r.post('/sales', async (c) => {
     stmts.push(
       db
         .prepare(
-          `INSERT INTO sale_item (sale_id, product_id, qty, unit_price, unit_cost)
-           VALUES ((SELECT MAX(id) FROM sale), ?, ?, ?, ?)`,
+          `INSERT INTO sale_item (id, sale_id, product_id, qty, unit_price, unit_cost)
+           VALUES (?, ?, ?, ?, ?, ?)`,
         )
-        .bind(item.product_id, item.qty, item.unit_price, prod.cost_price),
+        .bind(newId(), saleId, item.product_id, item.qty, item.unit_price, prod.cost_price),
     );
   }
 
@@ -484,10 +552,10 @@ r.post('/sales', async (c) => {
     stmts.push(
       db
         .prepare(
-          `INSERT INTO stock_move (product_id, date, qty_delta, reason, unit_cost, sale_id, note)
-           VALUES (?, ?, ?, 'sale', ?, (SELECT MAX(id) FROM sale), ?)`,
+          `INSERT INTO stock_move (id, product_id, date, qty_delta, reason, unit_cost, sale_id, note)
+           VALUES (?, ?, ?, ?, 'sale', ?, ?, ?)`,
         )
-        .bind(productId, body.date, -reqQty, prod.cost_price, note),
+        .bind(newId(), productId, body.date, -reqQty, prod.cost_price, saleId, note),
       db
         .prepare(
           'UPDATE product SET stock_qty = stock_qty - ? WHERE id = ? AND stock_qty >= ?',
@@ -500,10 +568,10 @@ r.post('/sales', async (c) => {
     stmts.push(
       db
         .prepare(
-          `INSERT INTO charge (party_id, date, amount, category, month, sale_id, waived, note)
-           VALUES (?, ?, ?, 'product', NULL, (SELECT MAX(id) FROM sale), 0, ?)`,
+          `INSERT INTO charge (id, party_id, date, amount, category, month, sale_id, waived, note)
+           VALUES (?, ?, ?, ?, 'product', NULL, ?, 0, ?)`,
         )
-        .bind(partyId, body.date, total, note),
+        .bind(chargeId, partyId, body.date, total, saleId, note),
     );
   }
 
@@ -511,47 +579,17 @@ r.post('/sales', async (c) => {
     stmts.push(
       db
         .prepare(
-          `INSERT INTO txn (date, direction, amount, category, method, party_id, sale_id, note)
-           VALUES (?, 'in', ?, 'product', ?, ?, (SELECT MAX(id) FROM sale), ?)`,
+          `INSERT INTO txn (id, date, direction, amount, category, method, party_id, sale_id, note)
+           VALUES (?, ?, 'in', ?, 'product', ?, ?, ?, ?)`,
         )
-        .bind(body.date, body.paid, body.method, partyId, note),
+        .bind(txnId, body.date, body.paid, body.method, partyId, saleId, note),
     );
   }
 
-  const batchResults = await db.batch(stmts);
-  const saleId = Number(batchResults[0].meta.last_row_id);
+  await db.batch(stmts);
+  const sale = await loadSale(db, saleId);
 
-  const saleRow = await db
-    .prepare(
-      `SELECT
-         s.id,
-         s.date,
-         s.party_id,
-         p.name AS party_name,
-         s.total,
-         COALESCE((SELECT SUM(t.amount) FROM txn t WHERE t.sale_id = s.id AND t.direction = 'in'), 0) AS paid,
-         s.note
-       FROM sale s
-       LEFT JOIN party p ON p.id = s.party_id
-       WHERE s.id = ?`,
-    )
-    .bind(saleId)
-    .first<SaleRow>();
-
-  const itemsMap = await loadSaleItemsMap(db, [saleId]);
-
-  return c.json({
-    sale: {
-      id: saleRow!.id,
-      date: saleRow!.date,
-      party_id: saleRow!.party_id,
-      party_name: saleRow!.party_name,
-      total: saleRow!.total,
-      paid: Number(saleRow!.paid) || 0,
-      note: saleRow!.note,
-      items: itemsMap.get(saleId) ?? [],
-    },
-  });
+  return c.json({ sale });
 });
 
 r.delete('/sales/:id', async (c) => {

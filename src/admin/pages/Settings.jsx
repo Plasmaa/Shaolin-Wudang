@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { del, get, post, put } from '../api.js';
 import {
@@ -17,6 +16,8 @@ import {
 } from '../components/ui.jsx';
 import { useLang, useT } from '../i18n/index.jsx';
 import { fillTemplate } from '../lib/whatsapp.js';
+import { logoutAndReset } from '../offline/runtime.js';
+import { pendingCount } from '../offline/sync.js';
 
 const EXPORT_TABLES = [
   { key: 'students', icon: 'fa-solid fa-users' },
@@ -51,7 +52,6 @@ function StatusBanner({ message, tone = 'success' }) {
 export default function Settings() {
   const t = useT();
   const { lang, toggleLang } = useLang();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   // --- Queries ---
@@ -291,13 +291,9 @@ export default function Settings() {
 
   // --- Logout ---
   async function handleLogout() {
-    try {
-      await post('/auth/logout');
-    } catch {
-      // Ignore network errors and clear local session state
-    }
-    queryClient.removeQueries({ queryKey: ['auth'] });
-    navigate('/admin/login', { replace: true });
+    const count = await pendingCount();
+    if (count > 0 && !window.confirm(t('offline.logoutPendingMessage', { count }))) return;
+    await logoutAndReset(queryClient);
   }
 
   const renderCategoryGroup = (title, items) => (

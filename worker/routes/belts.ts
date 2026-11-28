@@ -1,13 +1,15 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { newId } from '../../shared/ids';
 import type { AppEnv } from '../env';
 import { isDate } from '../lib/dates';
-import { err, parse } from '../lib/http';
+import { clientIdSchema, err, parse } from '../lib/http';
 
 const idParamSchema = z.coerce.number().int().positive();
 const hexColorSchema = z.string().trim().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/);
 
 const createBeltSchema = z.object({
+  id: clientIdSchema.optional(),
   name_en: z.string().trim().min(1),
   name_bn: z.string().trim().min(1),
   color_hex: hexColorSchema,
@@ -27,6 +29,8 @@ const reorderBeltsSchema = z.object({
 });
 
 const promoteSchema = z.object({
+  id: clientIdSchema.optional(),
+  charge_id: clientIdSchema.optional(),
   belt_id: z.coerce.number().int().positive(),
   date: z.string().refine(isDate, 'Invalid date'),
   note: z.preprocess(
@@ -78,22 +82,34 @@ r.get('/belts', async (c) => {
 r.post('/belts', async (c) => {
   const body = parse(createBeltSchema, await c.req.json().catch(() => null));
   const db = c.env.DB;
+
+  if (body.id !== undefined) {
+    const existing = await db
+      .prepare(`${BELT_LIST_SQL} WHERE b.id = ? GROUP BY b.id`)
+      .bind(body.id)
+      .first<BeltRow>();
+    if (existing) {
+      return c.json({ belt: existing });
+    }
+  }
+
   const maxRow = await db
     .prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 AS next_order FROM belt')
     .first<{ next_order: number }>();
   const sortOrder = maxRow?.next_order ?? 1;
+  const id = body.id ?? newId();
 
-  const res = await db
+  await db
     .prepare(
-      `INSERT INTO belt (name_en, name_bn, color_hex, sort_order, grading_fee)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO belt (id, name_en, name_bn, color_hex, sort_order, grading_fee)
+       VALUES (?, ?, ?, ?, ?, ?)`,
     )
-    .bind(body.name_en, body.name_bn, body.color_hex, sortOrder, body.grading_fee)
+    .bind(id, body.name_en, body.name_bn, body.color_hex, sortOrder, body.grading_fee)
     .run();
 
   const belt = await db
     .prepare(`${BELT_LIST_SQL} WHERE b.id = ? GROUP BY b.id`)
-    .bind(Number(res.meta.last_row_id))
+    .bind(id)
     .first<BeltRow>();
 
   return c.json({ belt });
@@ -182,6 +198,29 @@ r.post('/students/:id/promote', async (c) => {
   const body = parse(promoteSchema, await c.req.json().catch(() => null));
   const db = c.env.DB;
 
+  if (body.id !== undefined) {
+    const existing = await db
+      .prepare(
+        `SELECT bp.id, bp.belt_id, b.name_en, b.name_bn, b.color_hex, bp.date, bp.note
+         FROM belt_promotion bp
+         JOIN belt b ON b.id = bp.belt_id
+         WHERE bp.id = ?`,
+      )
+      .bind(body.id)
+      .first<{
+        id: number;
+        belt_id: number;
+        name_en: string;
+        name_bn: string;
+        color_hex: string;
+        date: string;
+        note: string | null;
+      }>();
+    if (existing) {
+      return c.json({ promotion: existing });
+    }
+  }
+
   const [studentRow, belt] = await Promise.all([
     db
       .prepare(
@@ -208,13 +247,15 @@ r.post('/students/:id/promote', async (c) => {
     return err(c, 404, 'not_found');
   }
 
+  const promotionId = body.id ?? newId();
+  const chargeId = body.charge_id ?? newId();
   const note = body.note ?? null;
   const stmts: D1PreparedStatement[] = [
     db
       .prepare(
-        'INSERT INTO belt_promotion (student_id, belt_id, date, note) VALUES (?, ?, ?, ?)',
+        'INSERT INTO belt_promotion (id, student_id, belt_id, date, note) VALUES (?, ?, ?, ?, ?)',
       )
-      .bind(studentId, belt.id, body.date, note),
+      .bind(promotionId, studentId, belt.id, body.date, note),
   ];
 
   const feeAmount = body.fee_amount ?? belt.grading_fee;
@@ -222,15 +263,14 @@ r.post('/students/:id/promote', async (c) => {
     stmts.push(
       db
         .prepare(
-          `INSERT INTO charge (party_id, date, amount, category, month, note)
-           VALUES (?, ?, ?, 'grading', NULL, ?)`,
+          `INSERT INTO charge (id, party_id, date, amount, category, month, note)
+           VALUES (?, ?, ?, ?, 'grading', NULL, ?)`,
         )
-        .bind(studentRow.party_id, body.date, feeAmount, note),
+        .bind(chargeId, studentRow.party_id, body.date, feeAmount, note),
     );
   }
 
-  const results = await db.batch(stmts);
-  const promotionId = Number(results[0].meta.last_row_id);
+  await db.batch(stmts);
 
   return c.json({
     promotion: {

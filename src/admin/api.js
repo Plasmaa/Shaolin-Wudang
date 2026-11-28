@@ -1,11 +1,53 @@
+import { offlineError } from './offline/errors.js';
+import { notifyPhotoChange } from './offline/photos.js';
+import { db, local } from './offline/runtime.js';
+import { scheduleSync } from './offline/sync.js';
+
 const API_BASE = '/api';
 
 /**
- * Call the backend JSON/binary API under /api.
+ * Attach non-enumerable offline metadata to a shallow copy of cached JSON data
+ * so `Object.keys`, spreads, arrays, and JSON serialization are unaffected.
+ */
+function attachCachedMeta(data, at) {
+  if (data == null || typeof data !== 'object') return data;
+  const copy = Array.isArray(data) ? data.slice() : { ...data };
+  Object.defineProperty(copy, '__cachedAt', {
+    value: at,
+    enumerable: false,
+    configurable: true,
+  });
+  Object.defineProperty(copy, '__offline', {
+    value: true,
+    enumerable: false,
+    configurable: true,
+  });
+  return copy;
+}
+
+/**
+ * Call the backend JSON/binary API under /api, routing matched endpoints to local
+ * IndexedDB handlers first and falling back to the network for auth/analytics/export/photos.
  * Automatically redirects to /admin/login on 401 for non-/auth/* routes.
  */
 export async function api(path, { method = 'GET', body, raw = false, headers = {} } = {}) {
   const upperMethod = method.toUpperCase();
+
+  if (!raw) {
+    let parsedBody = body;
+    if (typeof body === 'string') {
+      try {
+        parsedBody = JSON.parse(body);
+      } catch {
+        parsedBody = body;
+      }
+    }
+    const localResult = await local.handle(upperMethod, path, parsedBody);
+    if (localResult.matched) {
+      return localResult.data;
+    }
+  }
+
   const reqHeaders = { ...headers };
   let reqBody = body;
 
@@ -27,12 +69,25 @@ export async function api(path, { method = 'GET', body, raw = false, headers = {
     }
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: upperMethod,
-    credentials: 'same-origin',
-    headers: reqHeaders,
-    body: upperMethod === 'GET' || upperMethod === 'HEAD' ? undefined : reqBody,
-  });
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method: upperMethod,
+      credentials: 'same-origin',
+      headers: reqHeaders,
+      body: upperMethod === 'GET' || upperMethod === 'HEAD' ? undefined : reqBody,
+    });
+  } catch {
+    if (upperMethod === 'GET' && !raw && !path.startsWith('/auth/')) {
+      const cached = await db.httpCache.get(path).catch(() => null);
+      if (cached) {
+        return attachCachedMeta(cached.data, cached.at);
+      }
+    }
+    const err = offlineError();
+    err.offline = true;
+    throw err;
+  }
 
   if (res.status === 401 && !path.startsWith('/auth/')) {
     if (typeof window !== 'undefined' && window.location.pathname !== '/admin/login') {
@@ -56,6 +111,16 @@ export async function api(path, { method = 'GET', body, raw = false, headers = {
     throw err;
   }
 
+  if (
+    upperMethod === 'GET' &&
+    !raw &&
+    !path.startsWith('/auth/') &&
+    contentType.includes('application/json') &&
+    data !== null
+  ) {
+    await db.httpCache.put({ path, data, at: Date.now() }).catch(() => {});
+  }
+
   return raw && !contentType.includes('application/json') ? res : data;
 }
 
@@ -64,14 +129,18 @@ export const post = (path, body) => api(path, { method: 'POST', body });
 export const put = (path, body) => api(path, { method: 'PUT', body });
 export const del = (path, body) => api(path, { method: 'DELETE', body });
 
-/** Upload raw student photo bytes (image/webp, image/jpeg, image/png). */
-export function uploadPhoto(studentId, blob) {
-  return api(`/students/${studentId}/photo`, {
-    method: 'PUT',
-    body: blob,
-    raw: true,
-    headers: {
-      'Content-Type': blob.type || 'image/jpeg',
-    },
+/** Queue raw student photo bytes (image/webp, image/jpeg, image/png) for sync and return an immediate preview URL. */
+export async function uploadPhoto(studentId, blob) {
+  const id = Number(studentId);
+  await db.photoQueue.put({
+    studentId: id,
+    blob,
+    type: blob?.type || 'image/jpeg',
+    at: Date.now(),
   });
+  notifyPhotoChange(id);
+  scheduleSync(2000);
+  const photoUrl =
+    typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(blob) : '';
+  return { photo_url: photoUrl };
 }

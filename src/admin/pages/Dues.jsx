@@ -304,7 +304,7 @@ function RemindersSheet({ open, onClose, items, month, settings, lang }) {
                   className="py-3 flex items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <Avatar photoUrl={item.photo_url} name={item.name} size="sm" />
+                    <Avatar photoUrl={item.photo_url} studentId={item.student_id} name={item.name} size="sm" />
                     <div className="min-w-0">
                       <div className="text-sm font-medium text-white truncate">
                         {item.name}
@@ -590,7 +590,7 @@ export default function Dues() {
               <Card key={item.student_id} className="space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <Avatar photoUrl={item.photo_url} name={item.name} />
+                    <Avatar photoUrl={item.photo_url} studentId={item.student_id} name={item.name} />
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <Link

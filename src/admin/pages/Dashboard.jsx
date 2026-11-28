@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { todayDhaka } from '../../../shared/dates';
 import { get } from '../api.js';
 import { Button, Card, Input, PageHeader, Spinner } from '../components/ui.jsx';
-import { useFmt, useT } from '../i18n/index.jsx';
+import { useFmt, useLang, useT } from '../i18n/index.jsx';
 import { getPresetRange } from '../dashboard/chartUtils.js';
 import AttendanceSection from '../dashboard/AttendanceSection.jsx';
 import StudentsSection from '../dashboard/StudentsSection.jsx';
@@ -65,11 +66,14 @@ function KpiTile({ label, value, sub, to, valueClass = 'text-white', icon }) {
 
 export default function Dashboard() {
   const t = useT();
-  const { fmtMoney, fmtNum } = useFmt();
+  const { lang } = useLang();
+  const { fmtDate, fmtMoney, fmtNum } = useFmt();
+  const queryClient = useQueryClient();
 
   const defaultRange = useMemo(() => getPresetRange('last_12_months'), []);
   const [preset, setPreset] = useState('last_12_months');
   const [customRange, setCustomRange] = useState(defaultRange);
+  const [sectionCachedAt, setSectionCachedAt] = useState(null);
 
   const activeRange = useMemo(() => {
     if (preset === 'custom') return customRange;
@@ -85,6 +89,34 @@ export default function Dashboard() {
     queryFn: () => get('/analytics/summary'),
   });
 
+  useEffect(() => {
+    const readCachedAt = () => {
+      const queries = queryClient.getQueryCache().findAll({ queryKey: ['analytics'] });
+      let latest = null;
+      for (const q of queries) {
+        const at = q.state.data?.__cachedAt;
+        if (typeof at === 'number' && (latest === null || at > latest)) {
+          latest = at;
+        }
+      }
+      setSectionCachedAt(latest);
+    };
+    readCachedAt();
+    return queryClient.getQueryCache().subscribe(readCachedAt);
+  }, [queryClient]);
+
+  const cachedAt = summaryQuery.data?.__cachedAt ?? sectionCachedAt;
+  const cachedTimeLabel = useMemo(() => {
+    if (!cachedAt) return '';
+    const datePart = fmtDate(todayDhaka(cachedAt));
+    const timePart = new Intl.DateTimeFormat(lang === 'bn' ? 'bn-BD' : 'en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: 'Asia/Dhaka',
+    }).format(new Date(cachedAt));
+    return `${datePart}, ${timePart}`;
+  }, [cachedAt, fmtDate, lang]);
+
   const summary = summaryQuery.data;
   const today = summary?.today || { present: 0, total: 0, percent: 0 };
   const month = summary?.month || { income: 0, expense: 0, profit: 0 };
@@ -99,6 +131,16 @@ export default function Dashboard() {
   return (
     <div className="space-y-6">
       <PageHeader title={t('nav.dashboard')} subtitle={t('dashboard.subtitle')} />
+
+      {cachedAt && (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-xs text-amber-200"
+        >
+          <i className="fa-solid fa-clock-rotate-left text-amber-300 shrink-0" />
+          <span>{t('offline.cachedDataFrom', { time: cachedTimeLabel })}</span>
+        </div>
+      )}
 
       {/* Quick Actions */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">

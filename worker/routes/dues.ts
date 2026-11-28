@@ -1,9 +1,10 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { newId } from '../../shared/ids';
 import type { AppEnv } from '../env';
 import { currentMonthDhaka, isMonth, prevMonth } from '../lib/dates';
 import { generateTuition } from '../lib/dues';
-import { err, parse } from '../lib/http';
+import { clientIdSchema, err, parse } from '../lib/http';
 import { allocateFifo, type FifoChargeInput, partyBalances } from '../lib/ledger';
 
 const r = new Hono<AppEnv>();
@@ -12,9 +13,12 @@ const monthSchema = z.string().refine(isMonth, 'Invalid month');
 
 const generateSchema = z.object({
   month: monthSchema,
+  // Optional client charge ids per party (offline generation), so later offline edits match.
+  ids: z.record(z.string().regex(/^\d+$/), clientIdSchema).optional(),
 });
 
 const pauseSchema = z.object({
+  id: clientIdSchema.optional(),
   from_month: monthSchema,
   reason: z.string().trim().nullable().optional(),
 });
@@ -220,7 +224,7 @@ r.get('/dues', async (c) => {
 
 r.post('/dues/generate', async (c) => {
   const body = parse(generateSchema, await c.req.json().catch(() => null));
-  const created = await generateTuition(c.env.DB, body.month);
+  const created = await generateTuition(c.env.DB, body.month, body.ids);
   return c.json({ created });
 });
 
@@ -229,6 +233,16 @@ r.post('/students/:id/pause', async (c) => {
   if (!studentId) return err(c, 404, 'not_found');
 
   const body = parse(pauseSchema, await c.req.json().catch(() => null));
+  if (body.id !== undefined) {
+    const existing = await c.env.DB
+      .prepare('SELECT id, student_id, from_month, to_month, reason FROM fee_pause WHERE id = ?')
+      .bind(body.id)
+      .first<PauseRow>();
+    if (existing) {
+      return c.json({ pause: existing });
+    }
+  }
+
   const student = await c.env.DB
     .prepare('SELECT id FROM student WHERE id = ?')
     .bind(studentId)
@@ -241,17 +255,18 @@ r.post('/students/:id/pause', async (c) => {
     .first<{ id: number }>();
   if (openPause) return err(c, 409, 'already_paused');
 
+  const id = body.id ?? newId();
   const reason = normalizeNullable(body.reason);
-  const res = await c.env.DB
+  await c.env.DB
     .prepare(
-      'INSERT INTO fee_pause (student_id, from_month, to_month, reason) VALUES (?, ?, NULL, ?)',
+      'INSERT INTO fee_pause (id, student_id, from_month, to_month, reason) VALUES (?, ?, ?, NULL, ?)',
     )
-    .bind(studentId, body.from_month, reason)
+    .bind(id, studentId, body.from_month, reason)
     .run();
 
   const pause = await c.env.DB
     .prepare('SELECT id, student_id, from_month, to_month, reason FROM fee_pause WHERE id = ?')
-    .bind(Number(res.meta.last_row_id))
+    .bind(id)
     .first<PauseRow>();
 
   return c.json({ pause });

@@ -1,14 +1,18 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { post } from '../api.js';
 import { useLang, useT } from '../i18n/index.jsx';
 import { Button, Card, Field, Input } from '../components/ui.jsx';
+import { db } from '../offline/runtime.js';
+import { clearAuthRequired } from '../offline/status.js';
+import { syncNow } from '../offline/sync.js';
 
 export default function Login() {
   const t = useT();
   const { lang, toggleLang } = useLang();
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
 
   const [username, setUsername] = useState('');
@@ -21,11 +25,22 @@ export default function Login() {
     setErrorMsg('');
     setSubmitting(true);
     try {
+      const prevUser = await db.meta.get('user').catch(() => null);
       const res = await post('/auth/login', { username, password });
+      if (res?.user) {
+        await db.meta.put({ key: 'user', value: res.user });
+      }
+      clearAuthRequired();
       queryClient.setQueryData(['auth', 'me'], res);
-      navigate('/admin', { replace: true });
+      if (prevUser?.value) {
+        syncNow();
+      }
+      const returnTo = location.state?.from;
+      navigate(returnTo && returnTo !== '/admin/login' ? returnTo : '/admin', { replace: true });
     } catch (err) {
-      if (err.code === 'too_many_attempts' || err.status === 429) {
+      if (err.code === 'offline' || err.offline) {
+        setErrorMsg(t('offline.loginOffline'));
+      } else if (err.code === 'too_many_attempts' || err.status === 429) {
         setErrorMsg(t('auth.tooManyAttempts'));
       } else if (err.code === 'invalid_credentials' || err.status === 401) {
         setErrorMsg(t('auth.invalidCredentials'));

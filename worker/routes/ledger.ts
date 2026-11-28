@@ -1,8 +1,9 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { newId } from '../../shared/ids';
 import type { AppEnv } from '../env';
 import { isDate, isMonth } from '../lib/dates';
-import { err, parse } from '../lib/http';
+import { clientIdSchema, err, parse } from '../lib/http';
 import { allocateFifo, partyBalances } from '../lib/ledger';
 
 const r = new Hono<AppEnv>();
@@ -11,6 +12,7 @@ const partyKindSchema = z.enum(['student', 'customer', 'other']);
 const chargeCategorySchema = z.enum(['tuition', 'admission', 'grading', 'product', 'other']);
 
 const createPartySchema = z.object({
+  id: clientIdSchema.optional(),
   kind: z.enum(['customer', 'other']),
   name: z.string().trim().min(1),
   phone: z.string().trim().nullable().optional(),
@@ -23,6 +25,7 @@ const updatePartySchema = z.object({
 
 const createChargeSchema = z
   .object({
+    id: clientIdSchema.optional(),
     party_id: z.number().int().positive(),
     date: z.string().refine(isDate, 'Invalid date'),
     amount: z.number().int().nonnegative(),
@@ -198,13 +201,20 @@ r.get('/parties', async (c) => {
 
 r.post('/parties', async (c) => {
   const body = parse(createPartySchema, await c.req.json().catch(() => null));
+  if (body.id !== undefined) {
+    const existing = await loadParty(c.env.DB, body.id);
+    if (existing) {
+      return c.json({ party: existing });
+    }
+  }
+
+  const id = body.id ?? newId();
   const phone = normalizeNullable(body.phone);
-  const res = await c.env.DB
-    .prepare('INSERT INTO party (kind, student_id, name, phone) VALUES (?, NULL, ?, ?)')
-    .bind(body.kind, body.name, phone)
+  await c.env.DB
+    .prepare('INSERT INTO party (id, kind, student_id, name, phone) VALUES (?, ?, NULL, ?, ?)')
+    .bind(id, body.kind, body.name, phone)
     .run();
 
-  const id = Number(res.meta.last_row_id);
   const party = await loadParty(c.env.DB, id);
   return c.json({ party });
 });
@@ -360,6 +370,18 @@ r.get('/parties/:id/statement', async (c) => {
 
 r.post('/charges', async (c) => {
   const body = parse(createChargeSchema, await c.req.json().catch(() => null));
+  if (body.id !== undefined) {
+    const existing = await c.env.DB
+      .prepare(
+        'SELECT id, party_id, date, amount, category, month, sale_id, waived, note FROM charge WHERE id = ?',
+      )
+      .bind(body.id)
+      .first<ChargeRow>();
+    if (existing) {
+      return c.json({ charge: formatCharge(existing) });
+    }
+  }
+
   const partyExists = await c.env.DB
     .prepare('SELECT id FROM party WHERE id = ?')
     .bind(body.party_id)
@@ -379,16 +401,15 @@ r.post('/charges', async (c) => {
     if (dup) return err(c, 409, 'duplicate_tuition_month');
   }
 
-  let insertId: number;
+  const insertId = body.id ?? newId();
   try {
-    const res = await c.env.DB
+    await c.env.DB
       .prepare(
-        `INSERT INTO charge (party_id, date, amount, category, month, sale_id, waived, note)
-         VALUES (?, ?, ?, ?, ?, NULL, 0, ?)`,
+        `INSERT INTO charge (id, party_id, date, amount, category, month, sale_id, waived, note)
+         VALUES (?, ?, ?, ?, ?, ?, NULL, 0, ?)`,
       )
-      .bind(body.party_id, body.date, body.amount, body.category, month, note)
+      .bind(insertId, body.party_id, body.date, body.amount, body.category, month, note)
       .run();
-    insertId = Number(res.meta.last_row_id);
   } catch (e) {
     const msg = e instanceof Error ? e.message : '';
     if (msg.includes('UNIQUE') || msg.includes('uq_charge_tuition_month')) {

@@ -172,6 +172,7 @@ export default function StudentDetail() {
         <div className="flex items-start gap-3.5 sm:gap-4">
           <Avatar
             photoUrl={student.photo_url}
+            studentId={student.id}
             name={student.name}
             size="lg"
             className="w-16 h-16 sm:w-20 sm:h-20 text-xl"

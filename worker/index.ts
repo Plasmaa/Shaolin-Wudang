@@ -15,6 +15,7 @@ import duesRoutes from './routes/dues';
 import analyticsRoutes from './routes/analytics';
 import exportRoutes from './routes/export';
 import settingsRoutes from './routes/settings';
+import syncRoutes from './routes/sync';
 
 const app = new Hono<AppEnv>().basePath('/api');
 
@@ -47,6 +48,7 @@ app.route('/', duesRoutes);
 app.route('/', analyticsRoutes);
 app.route('/', exportRoutes);
 app.route('/', settingsRoutes);
+app.route('/', syncRoutes);
 
 export default {
   fetch: app.fetch,

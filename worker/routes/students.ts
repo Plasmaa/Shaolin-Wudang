@@ -1,8 +1,9 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { newId } from '../../shared/ids';
 import type { AppEnv } from '../env';
 import { currentMonthDhaka, isDate } from '../lib/dates';
-import { err, parse } from '../lib/http';
+import { clientIdSchema, err, parse } from '../lib/http';
 import { partyBalances } from '../lib/ledger';
 
 const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
@@ -44,6 +45,10 @@ const optionalGender = z.preprocess(
 );
 
 const createStudentSchema = z.object({
+  id: clientIdSchema.optional(),
+  party_id: clientIdSchema.optional(),
+  admission_charge_id: clientIdSchema.optional(),
+  promotion_id: clientIdSchema.optional(),
   name: z.string().trim().min(1),
   admission_date: z.string().refine(isDate, 'Invalid date'),
   sn: z.preprocess(emptyOrNullToUndefined, z.coerce.number().int().positive().optional()),
@@ -260,6 +265,13 @@ r.post('/students', async (c) => {
   const body = parse(createStudentSchema, await c.req.json().catch(() => null));
   const db = c.env.DB;
 
+  if (body.id !== undefined) {
+    const existing = await getStudentById(db, body.id);
+    if (existing) {
+      return c.json({ student: existing });
+    }
+  }
+
   let sn = body.sn;
   if (sn !== undefined) {
     const taken = await db
@@ -286,16 +298,22 @@ r.post('/students', async (c) => {
     }
   }
 
+  const studentId = body.id ?? newId();
+  const partyId = body.party_id ?? newId();
+  const admissionChargeId = body.admission_charge_id ?? newId();
+  const promotionId = body.promotion_id ?? newId();
   const partyPhone = body.guardian_phone || body.phone || null;
+
   const stmts: D1PreparedStatement[] = [
     db
       .prepare(
         `INSERT INTO student (
-           sn, reg_no, name, gender, dob, phone, guardian_name, guardian_phone,
+           id, sn, reg_no, name, gender, dob, phone, guardian_name, guardian_phone,
            address, admission_date, monthly_fee, status, notes
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
       )
       .bind(
+        studentId,
         sn,
         body.reg_no ?? null,
         body.name,
@@ -311,23 +329,20 @@ r.post('/students', async (c) => {
       ),
     db
       .prepare(
-        `INSERT INTO party (kind, student_id, name, phone)
-         VALUES ('student', (SELECT id FROM student WHERE sn = ?), ?, ?)`,
+        `INSERT INTO party (id, kind, student_id, name, phone)
+         VALUES (?, 'student', ?, ?, ?)`,
       )
-      .bind(sn, body.name, partyPhone),
+      .bind(partyId, studentId, body.name, partyPhone),
   ];
 
   if (body.admission_fee && body.admission_fee > 0) {
     stmts.push(
       db
         .prepare(
-          `INSERT INTO charge (party_id, date, amount, category, month, note)
-           VALUES (
-             (SELECT id FROM party WHERE student_id = (SELECT id FROM student WHERE sn = ?)),
-             ?, ?, 'admission', NULL, NULL
-           )`,
+          `INSERT INTO charge (id, party_id, date, amount, category, month, note)
+           VALUES (?, ?, ?, ?, 'admission', NULL, NULL)`,
         )
-        .bind(sn, body.admission_date, body.admission_fee),
+        .bind(admissionChargeId, partyId, body.admission_date, body.admission_fee),
     );
   }
 
@@ -335,16 +350,15 @@ r.post('/students', async (c) => {
     stmts.push(
       db
         .prepare(
-          `INSERT INTO belt_promotion (student_id, belt_id, date, note)
-           VALUES ((SELECT id FROM student WHERE sn = ?), ?, ?, NULL)`,
+          `INSERT INTO belt_promotion (id, student_id, belt_id, date, note)
+           VALUES (?, ?, ?, ?, NULL)`,
         )
-        .bind(sn, body.belt_id, body.admission_date),
+        .bind(promotionId, studentId, body.belt_id, body.admission_date),
     );
   }
 
-  let results: D1Result[];
   try {
-    results = await db.batch(stmts);
+    await db.batch(stmts);
   } catch (e) {
     if (isSnUniqueError(e)) {
       return err(c, 409, 'sn_taken');
@@ -352,7 +366,6 @@ r.post('/students', async (c) => {
     throw e;
   }
 
-  const studentId = Number(results[0].meta.last_row_id);
   const student = await getStudentById(db, studentId);
   return c.json({ student });
 });

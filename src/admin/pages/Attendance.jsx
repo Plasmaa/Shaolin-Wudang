@@ -354,7 +354,7 @@ export default function Attendance() {
                 aria-label={`${item.name} — ${statusAria}`}
                 className={`w-full text-left flex items-center gap-3 p-3 rounded-xl border transition-colors cursor-pointer select-none ${rowClasses}`}
               >
-                <Avatar photoUrl={item.photo_url} name={item.name} size="md" />
+                <Avatar photoUrl={item.photo_url} studentId={item.student_id} name={item.name} size="md" />
 
                 <div className="flex-1 min-w-0">
                   <div className="font-bold text-white text-sm sm:text-base truncate">

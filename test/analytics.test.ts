@@ -355,7 +355,7 @@ describe('Unit C: analytics, export, settings, categories', () => {
         name_bn: 'চা ও নাস্তা',
       }),
     });
-    expect(createRes.status).toBe(201);
+    expect(createRes.status).toBe(200);
     const created = (await createRes.json()) as {
       category: { id: number; key: string; system: boolean };
     };

@@ -150,7 +150,7 @@ export default function Students() {
           {students.map((s) => (
             <Link key={s.id} to={`/admin/students/${s.id}`} className="block group">
               <Card className="h-full hover:border-shaolin-gold/45 transition-colors flex items-center gap-3">
-                <Avatar photoUrl={s.photo_url} name={s.name} size="md" />
+                <Avatar photoUrl={s.photo_url} studentId={s.id} name={s.name} size="md" />
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">

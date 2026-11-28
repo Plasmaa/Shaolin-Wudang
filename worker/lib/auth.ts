@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
+import { newId } from '../../shared/ids';
 import type { AppEnv } from '../env';
 import { err } from './http';
 
@@ -148,8 +149,8 @@ export async function isLoginThrottled(db: D1Database, ip: string): Promise<bool
 
 export async function recordFailedLogin(db: D1Database, ip: string): Promise<void> {
   await db
-    .prepare('INSERT INTO login_attempt (ip, at) VALUES (?, ?)')
-    .bind(ip, Date.now())
+    .prepare('INSERT INTO login_attempt (id, ip, at) VALUES (?, ?, ?)')
+    .bind(newId(), ip, Date.now())
     .run();
 }
 

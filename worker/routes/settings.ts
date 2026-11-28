@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { newId } from '../../shared/ids';
 import type { AppEnv } from '../env';
-import { err, parse } from '../lib/http';
+import { clientIdSchema, err, parse } from '../lib/http';
 
 const nonNegIntString = z.union([
   z.string().regex(/^\d+$/, 'Must be a non-negative integer'),
@@ -27,6 +28,7 @@ const updateSettingsSchema = z
 const categoryKeyRegex = /^[a-z0-9_]{2,30}$/;
 
 const createCategorySchema = z.object({
+  id: clientIdSchema.optional(),
   direction: z.enum(['in', 'out']),
   key: z.string().regex(categoryKeyRegex, 'Key must match /^[a-z0-9_]{2,30}$/'),
   name_en: z.string().trim().min(1),
@@ -121,6 +123,16 @@ r.post('/categories', async (c) => {
   const body = parse(createCategorySchema, await c.req.json().catch(() => null));
   const db = c.env.DB;
 
+  if (body.id !== undefined) {
+    const existingById = await db
+      .prepare('SELECT id, direction, key, name_en, name_bn, system FROM category WHERE id = ?')
+      .bind(body.id)
+      .first<CategoryRow>();
+    if (existingById) {
+      return c.json({ category: serializeCategory(existingById) }, 200);
+    }
+  }
+
   const existing = await db
     .prepare('SELECT id FROM category WHERE key = ?')
     .bind(body.key)
@@ -129,15 +141,15 @@ r.post('/categories', async (c) => {
     return err(c, 409, 'key_taken');
   }
 
+  const id = body.id ?? newId();
   let row: CategoryRow | null = null;
   try {
-    const res = await db
+    await db
       .prepare(
-        'INSERT INTO category (direction, key, name_en, name_bn, system) VALUES (?, ?, ?, ?, 0)',
+        'INSERT INTO category (id, direction, key, name_en, name_bn, system) VALUES (?, ?, ?, ?, ?, 0)',
       )
-      .bind(body.direction, body.key, body.name_en, body.name_bn)
+      .bind(id, body.direction, body.key, body.name_en, body.name_bn)
       .run();
-    const id = Number(res.meta.last_row_id);
     row = await db
       .prepare('SELECT id, direction, key, name_en, name_bn, system FROM category WHERE id = ?')
       .bind(id)
@@ -152,7 +164,7 @@ r.post('/categories', async (c) => {
   if (!row) {
     return err(c, 500, 'internal_error');
   }
-  return c.json({ category: serializeCategory(row) }, 201);
+  return c.json({ category: serializeCategory(row) });
 });
 
 r.put('/categories/:id', async (c) => {

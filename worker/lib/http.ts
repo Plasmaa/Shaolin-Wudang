@@ -1,7 +1,10 @@
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
-import type { z } from 'zod';
+import { z } from 'zod';
+
+/** Positive safe integer ID schema for client-generated IDs. */
+export const clientIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 
 /** Parse data with a Zod schema or throw HTTP 400 { error: 'validation', details }. */
 export function parse<T extends z.ZodType>(schema: T, data: unknown): z.infer<T> {

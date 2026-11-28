@@ -4,6 +4,7 @@ import Header from './components/Header';
 import Footer from './components/Footer';
 import Home from './pages/Home';
 import About from './pages/About';
+import UpdatePrompt from './pwa/UpdatePrompt';
 
 const AdminApp = lazy(() => import('./admin/AdminApp.jsx'));
 
@@ -27,22 +28,25 @@ function AdminFallback() {
 
 function App() {
   return (
-    <Router>
-      <Routes>
-        <Route element={<PublicLayout />}>
-          <Route path="/" element={<Home />} />
-          <Route path="/about" element={<About />} />
-        </Route>
-        <Route
-          path="/admin/*"
-          element={
-            <Suspense fallback={<AdminFallback />}>
-              <AdminApp />
-            </Suspense>
-          }
-        />
-      </Routes>
-    </Router>
+    <>
+      <Router>
+        <Routes>
+          <Route element={<PublicLayout />}>
+            <Route path="/" element={<Home />} />
+            <Route path="/about" element={<About />} />
+          </Route>
+          <Route
+            path="/admin/*"
+            element={
+              <Suspense fallback={<AdminFallback />}>
+                <AdminApp />
+              </Suspense>
+            }
+          />
+        </Routes>
+      </Router>
+      <UpdatePrompt />
+    </>
   );
 }
 

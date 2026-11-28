@@ -58,42 +58,4 @@ export async function partyBalances(
   return result;
 }
 
-export interface FifoChargeInput {
-  id: number;
-  date: string;
-  amount: number;
-  waived?: number | boolean;
-}
-
-export type FifoStatus = 'paid' | 'partial' | 'unpaid';
-
-/**
- * Allocate total credit (SUM txn in - SUM txn out) across non-waived charges
- * ordered oldest first by (date, id).
- */
-export function allocateFifo(
-  charges: FifoChargeInput[],
-  credit: number,
-): Map<number, FifoStatus> {
-  const statuses = new Map<number, FifoStatus>();
-  const nonWaived = charges
-    .filter((c) => !c.waived)
-    .slice()
-    .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
-
-  let remaining = Math.max(0, credit);
-  for (const ch of nonWaived) {
-    if (ch.amount === 0) {
-      statuses.set(ch.id, 'paid');
-    } else if (remaining >= ch.amount) {
-      statuses.set(ch.id, 'paid');
-      remaining -= ch.amount;
-    } else if (remaining > 0) {
-      statuses.set(ch.id, 'partial');
-      remaining = 0;
-    } else {
-      statuses.set(ch.id, 'unpaid');
-    }
-  }
-  return statuses;
-}
+export * from '../../shared/ledger';
