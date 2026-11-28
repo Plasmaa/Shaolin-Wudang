@@ -29,3 +29,9 @@ dist-ssr
 .dev.vars*
 .env*
 .playwright-mcp/
+
+# Android signing key (never commit)
+keys/
+*.p12
+*.jks
+*.keystore

@@ -1,0 +1,74 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Change this single line when migrating to a custom domain.
+def twaHost = 'shaolin-wudang.zarifpious.workers.dev'
+def twaStartUrl = "https://${twaHost}/admin/attendance"
+
+def envVersionCode = System.getenv('ANDROID_VERSION_CODE')
+def resolvedVersionCode = (envVersionCode != null && !envVersionCode.trim().isEmpty())
+    ? Integer.parseInt(envVersionCode.trim())
+    : 1
+def envVersionName = System.getenv('ANDROID_VERSION_NAME')
+def resolvedVersionName = (envVersionName != null && !envVersionName.trim().isEmpty())
+    ? envVersionName.trim()
+    : '1.0.0'
+
+def keystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+def keystorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+def keyAliasEnv = System.getenv('ANDROID_KEY_ALIAS')
+def keyPasswordEnv = System.getenv('ANDROID_KEY_PASSWORD')
+def hasReleaseSigning = [keystorePath, keystorePassword, keyAliasEnv, keyPasswordEnv]
+    .every { it != null && !it.trim().isEmpty() }
+
+android {
+    namespace 'bd.shaolinwudang.admin'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'bd.shaolinwudang.admin'
+        minSdk 23
+        targetSdk 35
+        versionCode resolvedVersionCode
+        versionName resolvedVersionName
+
+        manifestPlaceholders = [
+            hostName  : twaHost,
+            defaultUrl: twaStartUrl,
+        ]
+
+        resValue 'string', 'asset_statements',
+            "[{\\\"relation\\\":[\\\"delegate_permission/common.handle_all_urls\\\"],\\\"target\\\":{\\\"namespace\\\":\\\"web\\\",\\\"site\\\":\\\"https://${twaHost}\\\"}}]"
+    }
+
+    if (hasReleaseSigning) {
+        signingConfigs {
+            release {
+                storeFile file(keystorePath)
+                storePassword keystorePassword
+                keyAlias keyAliasEnv
+                keyPassword keyPasswordEnv
+                storeType 'pkcs12'
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.7.4'
+}

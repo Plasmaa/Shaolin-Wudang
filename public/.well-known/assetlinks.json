@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "bd.shaolinwudang.admin",
+      "sha256_cert_fingerprints": [
+        "49:50:24:24:00:31:5F:71:1D:3A:C4:EF:1B:06:21:07:07:9A:D8:C5:33:5B:CA:B1:0A:02:F3:83:C3:98:76:D5"
+      ]
+    }
+  }
+]
