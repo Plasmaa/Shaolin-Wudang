@@ -35,3 +35,8 @@ keys/
 *.p12
 *.jks
 *.keystore
+
+# Downloaded/built Android APKs
+shaolin-wudang-admin-apk/
+*.apk
+*.aab
