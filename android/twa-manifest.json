@@ -1,0 +1,52 @@
+{
+  "packageId": "bd.shaolinwudang.admin",
+  "host": "shaolin-wudang.zarifpious.workers.dev",
+  "name": "Shaolin & Wudang Admin",
+  "launcherName": "S&W Admin",
+  "display": "standalone",
+  "themeColor": "#0F0F0F",
+  "themeColorDark": "#0F0F0F",
+  "navigationColor": "#0F0F0F",
+  "navigationColorDark": "#0F0F0F",
+  "navigationDividerColor": "#0F0F0F",
+  "navigationDividerColorDark": "#0F0F0F",
+  "backgroundColor": "#0F0F0F",
+  "enableNotifications": false,
+  "startUrl": "/admin/attendance",
+  "iconUrl": "https://shaolin-wudang.zarifpious.workers.dev/icons/icon-512.png",
+  "maskableIconUrl": "https://shaolin-wudang.zarifpious.workers.dev/icons/icon-512-maskable.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "../keys/shaolin-wudang-release.p12",
+    "alias": "shaolin-wudang"
+  },
+  "appVersionName": "1.0.1",
+  "appVersionCode": 2,
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://shaolin-wudang.zarifpious.workers.dev/admin-manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://shaolin-wudang.zarifpious.workers.dev/admin/",
+  "minSdkVersion": 21,
+  "orientation": "portrait",
+  "fingerprints": [
+    {
+      "name": "release",
+      "value": "49:50:24:24:00:31:5F:71:1D:3A:C4:EF:1B:06:21:07:07:9A:D8:C5:33:5B:CA:B1:0A:02:F3:83:C3:98:76:D5"
+    }
+  ],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "protocolHandlers": [],
+  "fileHandlers": [],
+  "launchHandlerClientMode": "",
+  "displayOverride": [],
+  "appVersion": "1.0.1"
+}
