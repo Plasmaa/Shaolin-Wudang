@@ -93,7 +93,7 @@ SW (dist/client/sw.js): precaches app shell + all chunks; runtime-caches CDN fon
   3. Online: the outbox drains, the pill shows "✓ Synced", and D1 has the student under the client ID.
 - The signed APK builds in Actions (run for tag `android-v1.0.0-build3`). It hasn't yet been installed on a real phone (the user still has to do that test).
 - Bundles: admin shell 367 KB (Dexie and handlers), Dashboard 512 KB. The SW precaches 34 entries (~1.7 MB).
-- Branch `admin-panel` holds all work; it is not merged into `main`.
+- All work is merged into `main` (fast-forward on 2026-11-28). Deploys are manual (`wrangler deploy`), so pushing to `main` deploys nothing by itself.
 
 ## 9. Next steps / gotchas
 - When the custom domain arrives:
