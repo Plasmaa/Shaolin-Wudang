@@ -55,7 +55,7 @@ android {
     namespace "bd.shaolinwudang.admin"
     defaultConfig {
         applicationId "bd.shaolinwudang.admin"
-        minSdkVersion 21
+        minSdkVersion 24
         targetSdkVersion 36
         versionCode Integer.parseInt(System.getenv("ANDROID_VERSION_CODE") ?: "2")
         versionName System.getenv("ANDROID_VERSION_NAME") ?: "1.0.1"
