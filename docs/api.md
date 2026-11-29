@@ -1,6 +1,6 @@
 # Admin API contract
 
-Base: `/api`. All bodies and responses are JSON unless noted. Every route except `POST /api/auth/login` requires the `sid` session cookie (401 `{error:"unauthorized"}` otherwise).
+Base: `/api`. All bodies and responses are JSON unless noted. Every route except `POST /api/auth/login`, `GET /api/app/latest`, and `GET /api/app/download` requires the `sid` session cookie (401 `{error:"unauthorized"}` otherwise).
 Mutating requests (POST/PUT/DELETE) must send `Content-Type: application/json`, except the photo upload (`image/*`). Others get 415.
 
 Errors: `{ "error": "<code>", "details"?: any }` with 400 (validation), 401, 404, 409 (conflict), 415, 429.
@@ -77,3 +77,7 @@ All analytics take `from`, `to` (dates; default: first day of 11 months ago → 
 - `GET /export/:table` table ∈ students|attendance|charges|txns|products|sales → `text/csv; charset=utf-8` with BOM, `Content-Disposition: attachment`.
 - `GET /settings` → `{settings: {key: value}}`; `PUT /settings` `{key: value, ...}` (only known keys) → `{settings}`
 - `GET /categories` → `{items: [{id, direction, key, name_en, name_bn, system}]}`; `POST /categories` `{direction, key, name_en, name_bn, id?}`; `PUT /categories/:id` `{name_en?, name_bn?}`; `DELETE /categories/:id` (409 `system` or `in_use`).
+
+## App updates (public)
+- `GET /app/latest` → reads R2 `app/latest.json`; returns `{versionCode, versionName, size, url: '/api/app/download'}` with `Cache-Control: no-cache`, or 404 `not_found` if missing.
+- `GET /app/download` → streams R2 `app/shaolin-wudang-admin.apk` with `Content-Type: application/vnd.android.package-archive`, `Content-Disposition: attachment; filename="shaolin-wudang-admin-<versionName>.apk"`, `Content-Length`, and `Cache-Control: no-cache`, or 404 `not_found` if missing.

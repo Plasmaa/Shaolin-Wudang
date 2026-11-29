@@ -4,6 +4,13 @@ export default {
       title: 'Shaolin & Wudang',
       subtitle: 'Admin Panel',
     },
+    appUpdate: {
+      title: 'New app version available',
+      subtitle: 'Version {version}',
+      download: 'Download & install',
+      hint: 'After download, tap the file to install. Your data stays safe.',
+      dismiss: 'Dismiss update notification',
+    },
     nav: {
       dashboard: 'Dashboard',
       attendance: 'Attendance',
@@ -141,6 +148,13 @@ export default {
     app: {
       title: 'শাওলিন ও উদাং',
       subtitle: 'অ্যাডমিন প্যানেল',
+    },
+    appUpdate: {
+      title: 'অ্যাপের নতুন সংস্করণ এসেছে',
+      subtitle: 'সংস্করণ {version}',
+      download: 'ডাউনলোড ও ইনস্টল করুন',
+      hint: 'ডাউনলোড শেষ হলে ফাইলটিতে ট্যাপ করে ইনস্টল করুন। আপনার সব তথ্য নিরাপদ থাকবে।',
+      dismiss: 'আপডেট বিজ্ঞপ্তি বন্ধ করুন',
     },
     nav: {
       dashboard: 'ড্যাশবোর্ড',

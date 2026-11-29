@@ -9,6 +9,7 @@ import { clearAuthRequired, refreshSyncStatus, useSyncStatus } from './offline/s
 import { addPullListener, startSyncLoop, syncNow } from './offline/sync.js';
 import Layout from './Layout.jsx';
 import Login from './pages/Login.jsx';
+import './appUpdate.js';
 
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const Attendance = lazy(() => import('./pages/Attendance.jsx'));

@@ -24,4 +24,4 @@ It lives in `../keys/` (gitignored, **back it up**). The cert SHA-256 `49:50:…
 npm i @bubblewrap/core   # in a scratch folder, not this repo
 node -e "const {TwaManifest,TwaGenerator,ConsoleLog}=require('@bubblewrap/core');(async()=>{const m=await TwaManifest.fromFile('android/twa-manifest.json');await new TwaGenerator().createTwaProject('android-new',m,new ConsoleLog('gen'))})()"
 ```
-Then replace `android/` with `android-new/` and re-apply the `versionCode`/`versionName` env lines in `app/build.gradle`.
+Then replace `android/` with `android-new/` and re-apply the `appVersionCode` / `versionCode` / `versionName` env lines and the `?twa_version=` launch URL param in `app/build.gradle`.

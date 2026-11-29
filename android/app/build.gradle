@@ -20,6 +20,8 @@ plugins {
     id 'com.android.application'
 }
 
+def appVersionCode = Integer.parseInt(System.getenv("ANDROID_VERSION_CODE") ?: "2")
+
 def twaManifest = [
     applicationId: 'bd.shaolinwudang.admin',
     hostName: 'shaolin-wudang.zarifpious.workers.dev', // The domain being opened in the TWA.
@@ -57,7 +59,7 @@ android {
         applicationId "bd.shaolinwudang.admin"
         minSdkVersion 24
         targetSdkVersion 36
-        versionCode Integer.parseInt(System.getenv("ANDROID_VERSION_CODE") ?: "2")
+        versionCode appVersionCode
         versionName System.getenv("ANDROID_VERSION_NAME") ?: "1.0.1"
 
         // The name for the application
@@ -67,7 +69,7 @@ android {
         resValue "string", "launcherName", twaManifest.launcherName
 
         // The URL that will be used when launching the TWA from the Android Launcher
-        def launchUrl = "https://" + twaManifest.hostName + twaManifest.launchUrl
+        def launchUrl = "https://" + twaManifest.hostName + twaManifest.launchUrl + "?twa_version=" + appVersionCode
         resValue "string", "launchUrl", launchUrl
 
         

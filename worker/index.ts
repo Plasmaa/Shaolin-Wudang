@@ -16,6 +16,7 @@ import analyticsRoutes from './routes/analytics';
 import exportRoutes from './routes/export';
 import settingsRoutes from './routes/settings';
 import syncRoutes from './routes/sync';
+import appRoutes from './routes/app';
 
 const app = new Hono<AppEnv>().basePath('/api');
 
@@ -31,7 +32,11 @@ app.notFound((c) => c.json({ error: 'not_found' }, 404));
 
 app.use('*', requireJsonForMutations);
 app.use('*', async (c, next) => {
-  if (c.req.method === 'POST' && c.req.path === '/api/auth/login') {
+  if (
+    (c.req.method === 'POST' && c.req.path === '/api/auth/login') ||
+    (c.req.method === 'GET' &&
+      (c.req.path === '/api/app/latest' || c.req.path === '/api/app/download'))
+  ) {
     return next();
   }
   return requireAuth(c, next);
@@ -49,6 +54,7 @@ app.route('/', analyticsRoutes);
 app.route('/', exportRoutes);
 app.route('/', settingsRoutes);
 app.route('/', syncRoutes);
+app.route('/', appRoutes);
 
 export default {
   fetch: app.fetch,

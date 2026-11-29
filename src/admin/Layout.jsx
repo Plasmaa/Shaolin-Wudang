@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useFmt, useLang, useT } from './i18n/index.jsx';
 import { Button, Modal } from './components/ui.jsx';
+import AppUpdateBanner from './components/AppUpdateBanner.jsx';
 import { logoutAndReset } from './offline/runtime.js';
 import { useSyncStatus } from './offline/status.js';
 import { pendingCount, syncNow } from './offline/sync.js';
@@ -159,6 +160,7 @@ export default function Layout() {
         </div>
 
         <main className="max-w-6xl mx-auto px-4 py-5 pb-24 md:py-7 md:pb-8">
+          <AppUpdateBanner />
           <Outlet />
         </main>
       </div>
