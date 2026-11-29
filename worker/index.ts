@@ -34,7 +34,7 @@ app.use('*', requireJsonForMutations);
 app.use('*', async (c, next) => {
   if (
     (c.req.method === 'POST' && c.req.path === '/api/auth/login') ||
-    (c.req.method === 'GET' &&
+    ((c.req.method === 'GET' || c.req.method === 'HEAD') &&
       (c.req.path === '/api/app/latest' || c.req.path === '/api/app/download'))
   ) {
     return next();

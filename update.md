@@ -75,8 +75,8 @@ SW (dist/client/sw.js): precaches app shell + all chunks; runtime-caches CDN fon
 ## 6. Commands
 - `npm install`; `npm run db:migrate:local`; `npm run dev` (port 5173, SW disabled in dev). To test offline and the SW: `npm run build && npx vite preview --port 5198`.
 - `npm test`, `npm run lint`, `npx tsc -p worker --noEmit`, `npm run build`.
-- **Deploy:** `npm run db:migrate:remote` **first**, then `npx wrangler deploy` (or `npm run deploy`).
-- **APK:** `git tag android-vX.Y.Z && git push origin android-vX.Y.Z` (or Actions → "Build Android TWA APK" → Run). Download the artifact from the run. The APK is only needed for app-shell changes (host, icons, package); web changes reach the app automatically.
+- **Deploy:** `npm run db:migrate:remote` **first**, then `npm run deploy`. **Never run bare `npx wrangler deploy` after editing code:** with `@cloudflare/vite-plugin` it uploads the *last build* in `dist/`, not the source.
+- **APK:** `git tag android-vX.Y.Z && git push origin android-vX.Y.Z` (or Actions → "Build Android TWA APK" → Run). Then run **`npm run publish:apk`** (or pass a run id and `--yes`). It downloads the CI artifact (APK + `version.json`) and uploads it to R2 at `app/shaolin-wudang-admin.apk` + `app/latest.json`. Every installed app then shows **"New app version available — Download & install"** (`src/admin/components/AppUpdateBanner.jsx`, `src/admin/appUpdate.js`). An APK is only needed for app-shell changes (host, icons, package); web changes reach the app through the SW "Reload" toast.
 - Admin user: `npm run create-admin`, then `wrangler d1 execute DB --remote --file=.admin-seed.sql`, then delete the file.
 
 ## 7. Config & secrets
@@ -106,3 +106,13 @@ SW (dist/client/sw.js): precaches app shell + all chunks; runtime-caches CDN fon
 - Offline-generated sale items and stock moves get local IDs that the next pull replaces. Don't build features that reference those IDs while offline.
 - Gotchas carried over: a concurrent oversell can silently skip the stock decrement; a password change doesn't revoke other sessions; the CSV export isn't formula-injection safe; the cron runs 06:00 Dhaka on the 1st.
 - Ideas: payment receipts, a parent portal, an SMS gateway (declined for now), migrating to `@cloudflare/vitest-plugin`, and bumping GitHub Actions to Node 24-based versions (setup-java v5).
+
+## 10. App update channel
+- **APK version detection:** each APK launches `/admin/attendance?twa_version=<versionCode>` (`android/app/build.gradle` `appVersionCode`). APKs older than v1.1.0 send no param; they're detected via `document.referrer` `android-app://bd.shaolinwudang.admin` and treated as version 0. This is stored in sessionStorage only, so the banner never shows in a normal browser tab.
+- **Public routes:** `GET|HEAD /api/app/latest` and `/api/app/download` (exempt from auth in `worker/index.ts`), served from R2.
+- **Published:** v1.1.0 (versionCode 7, 2026-11-29). The CI `versionCode` is the GitHub run number, so it always increases.
+- **Releasing a new shell:**
+  1. Push tag `android-vX.Y.Z`.
+  2. Wait for the green run.
+  3. Run `npm run publish:apk`.
+- The Android template's `jcenter()` was replaced by `mavenCentral()` (JCenter outages broke CI).
