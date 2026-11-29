@@ -7,6 +7,7 @@ import { Button, Card, Field, Input } from '../components/ui.jsx';
 import { db } from '../offline/runtime.js';
 import { clearAuthRequired } from '../offline/status.js';
 import { syncNow } from '../offline/sync.js';
+import logoRound from '../../assets/logo-round.webp';
 
 export default function Login() {
   const t = useT();
@@ -64,9 +65,13 @@ export default function Login() {
 
         <Card className="p-6 sm:p-7">
           <div className="text-center mb-6">
-            <div className="w-12 h-12 mx-auto mb-3 rounded-full bg-shaolin-gold/15 border border-shaolin-gold/40 flex items-center justify-center text-shaolin-gold font-bold">
-              SW
-            </div>
+            <img
+              src={logoRound}
+              alt=""
+              width={96}
+              height={96}
+              className="w-24 h-24 mx-auto mb-3 rounded-full"
+            />
             <h1 className="text-xl font-bold text-shaolin-gold">{t('auth.title')}</h1>
             <p className="text-xs text-gray-400 mt-1">{t('auth.subtitle')}</p>
           </div>

@@ -7,6 +7,7 @@ import AppUpdateBanner from './components/AppUpdateBanner.jsx';
 import { logoutAndReset } from './offline/runtime.js';
 import { useSyncStatus } from './offline/status.js';
 import { pendingCount, syncNow } from './offline/sync.js';
+import logoRound from '../assets/logo-round.webp';
 
 const SIDEBAR_ITEMS = [
   { to: '/admin', key: 'nav.dashboard', icon: 'fa-solid fa-chart-line', end: true },
@@ -108,11 +109,14 @@ export default function Layout() {
     <div className="min-h-screen bg-shaolin-black text-white">
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex md:flex-col md:w-60 md:fixed md:inset-y-0 md:left-0 bg-shaolin-dark border-r border-shaolin-gold/20 z-30">
-        <div className="px-5 py-4 border-b border-shaolin-gold/20">
-          <div className="text-base font-bold text-shaolin-gold tracking-wide uppercase">
-            {t('app.title')}
+        <div className="px-4 py-4 border-b border-shaolin-gold/20 flex items-center gap-3">
+          <img src={logoRound} alt="" width={44} height={44} className="w-11 h-11 rounded-full shrink-0" />
+          <div className="min-w-0">
+            <div className="text-sm font-bold text-shaolin-gold tracking-wide uppercase leading-tight">
+              {t('app.title')}
+            </div>
+            <div className="text-xs text-gray-400">{t('app.subtitle')}</div>
           </div>
-          <div className="text-xs text-gray-400">{t('app.subtitle')}</div>
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">

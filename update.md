@@ -116,3 +116,4 @@ SW (dist/client/sw.js): precaches app shell + all chunks; runtime-caches CDN fon
   2. Wait for the green run.
   3. Run `npm run publish:apk`.
 - The Android template's `jcenter()` was replaced by `mavenCentral()` (JCenter outages broke CI).
+- **Logo** (International Shaolin y Wudang KungFu Federation): masked to the round badge only (circle radius 268 px around the 560 px source's centre, so the black corners and outline are removed). The generated files are Android `mipmap-*/ic_launcher.png` (plain round), `ic_maskable.png` (logo at 80% on white, filling the adaptive-icon circle), `drawable-*/splash.png`, `public/icons/*`, `public/favicon.png`, `public/apple-touch-icon.png`, and `src/assets/logo-round.webp` (login screen and sidebar). Shipped in APK v1.2.0. A higher-resolution source would make the large splash sharper.
