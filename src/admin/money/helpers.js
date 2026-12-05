@@ -114,7 +114,6 @@ export function buildReceiptWaUrl({
   lang = 'en',
   t,
 }) {
-  if (!phone) return '';
   const school = settings.school_name || 'Shaolin & Wudang Kung-Fu School';
   const countryCode = settings.whatsapp_country_code || '880';
   const formattedAmt = fmtMoney(Math.round(Number(amount) || 0), lang);
@@ -139,7 +138,8 @@ export function buildReceiptWaUrl({
           : 'Assalamu Alaikum, {school}: Payment of {amount} received for {name}. Receipt No: {receiptNo}. Thank you.';
     msg = fillTemplate(defaultTpl, vars);
   }
-  return waLink(phone, msg, countryCode);
+  // No (valid) phone: open WhatsApp with the text and let the user pick the chat.
+  return (phone && waLink(phone, msg, countryCode)) || `https://wa.me/?text=${encodeURIComponent(msg)}`;
 }
 
 /** Translate common API error codes into localized messages. */

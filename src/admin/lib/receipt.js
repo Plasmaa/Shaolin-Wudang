@@ -1,4 +1,5 @@
-import logoUrl from '../../assets/logo-round.webp';
+// Inlined (data URL) so the receipt always has the logo, even offline or if the asset fetch fails.
+import logoUrl from '../../assets/logo-round.webp?inline';
 import { formatReceiptNo } from './receiptMonths.js';
 
 const CANVAS_WIDTH = 1080;

@@ -100,12 +100,17 @@ export function receiptCoverage(entries, txnId) {
     }
   }
 
-  // Balance as of this payment (statement running_balance), so a receipt reopened later doesn't
-  // count tuition months generated after it. Falls back to the FIFO pool for bare entry lists.
-  const running = Number(targetTxn.running_balance);
+  // Balance as of this payment: charges dated on/before it, plus any later-dated charge this or an
+  // earlier payment already (partly) covered (e.g. tuition paid ahead), minus credit so far.
+  // Charges billed later and not yet covered are excluded, so reopening an old receipt is stable.
+  const txnDate = String(targetTxn.date ?? '');
+  const owedSoFar = charges.reduce((sum, ch) => {
+    const counts = String(ch.date ?? '') <= txnDate || (afterMap.get(ch.id)?.paid ?? 0) > 0;
+    return counts ? sum + Math.max(0, Number(ch.amount) || 0) : sum;
+  }, 0);
   return {
     months,
     other_amount: otherAmount,
-    balanceAfter: Number.isFinite(running) ? running : totalCharges - creditAfter,
+    balanceAfter: owedSoFar - creditAfter,
   };
 }

@@ -157,13 +157,29 @@ describe('receiptCoverage', () => {
 });
 
 describe('receiptCoverage balance', () => {
-  it('uses the statement running_balance at the payment, ignoring later charges', () => {
+  it('ignores charges billed after the payment that it did not cover', () => {
     const entries = [
-      { ...charge(1, '2026-01-01', 1000, '2026-01'), running_balance: 1000 },
-      { ...txn(101, '2026-01-10', 1000), running_balance: 0 },
-      { ...charge(2, '2026-02-01', 1000, '2026-02'), running_balance: 1000 },
+      charge(1, '2026-01-01', 1000, '2026-01'),
+      txn(101, '2026-01-10', 1000),
+      charge(2, '2026-02-01', 1000, '2026-02'),
     ];
     expect(receiptCoverage(entries, 101).balanceAfter).toBe(0);
+  });
+
+  it('counts future months a payment covered in advance (no fake advance)', () => {
+    const entries = [
+      txn(101, '2026-12-05', 2000),
+      charge(1, '2027-01-01', 1500, '2027-01'),
+      charge(2, '2027-02-01', 1500, '2027-02'),
+    ];
+    const cov = receiptCoverage(entries, 101);
+    expect(cov.months.map((m) => m.month)).toEqual(['2027-01', '2027-02']);
+    expect(cov.balanceAfter).toBe(1000);
+  });
+
+  it('shows a real advance when credit exceeds every charge', () => {
+    const entries = [charge(1, '2026-01-01', 1000, '2026-01'), txn(101, '2026-01-10', 1500)];
+    expect(receiptCoverage(entries, 101).balanceAfter).toBe(-500);
   });
 });
 

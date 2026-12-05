@@ -211,7 +211,7 @@ export default function ReceiptModal({ txnId, partyId, onClose }) {
                 </Button>
               )}
 
-              {waUrl ? (
+              {waUrl && (
                 <a
                   href={waUrl}
                   target="_blank"
@@ -221,17 +221,9 @@ export default function ReceiptModal({ txnId, partyId, onClose }) {
                   <i className="fa-brands fa-whatsapp text-base" />
                   <span>{t('receipt.whatsapp')}</span>
                 </a>
-              ) : (
-                <Button
-                  disabled
-                  title={t('money.noPhone')}
-                  className="flex-1 min-w-28 bg-emerald-600/40 text-white/70 border-emerald-600/30"
-                >
-                  <i className="fa-brands fa-whatsapp text-base" />
-                  <span>{t('receipt.whatsapp')}</span>
-                </Button>
               )}
             </div>
+            {!phone && <p className="text-xs text-gray-400">{t('receipt.noPhoneHint')}</p>}
           </>
         )}
       </div>
