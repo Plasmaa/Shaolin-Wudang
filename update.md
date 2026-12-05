@@ -67,10 +67,12 @@ Worker: Hono /api (requireJsonForMutations → requireAuth [→ requireOwner]) �
 - Gitignored: `keys/`, `*.p12`, `*.jks`, `.admin-seed.sql`, `.dev.vars*`, `.env*` (incl. `.env.credentials`), `.wrangler/`, `.playwright-mcp/`.
 
 ## 9. Current state (2026-12-05)
-- **Branch `feature/docs-receipts-shop` (not merged, NOT deployed):** documents, receipts, shop + product pages + delivery charges, orders, owner tools, Recycle bin, backups. All checks green. Playwright-verified locally: product page → Buy now → checkout (Inside Dhaka ৳80, total correct) → admin Complete (sale + ৳80 delivery income); owner login, user list, Back up now; delete payment → Recycle bin → restore. Unverified: Web Share on a real phone; offline document upload in a browser (sync-engine test covers it).
-- Local D1 test logins (`e2e` admin, `owner` owner) are in the gitignored `.env.credentials` (local DB only; never commit).
-- **Deploying:** `db:migrate:remote` (0003 + 0004) → `deploy` → create the remote owner (`create-admin`, role owner, `--remote`). Web-only; the APK updates via the SW Reload prompt.
-- Production (`main`): https://shaolin-wudang.zarifpious.workers.dev, migrations 0001–0002, data empty, admin `admin`. APK v1.2.0 published; real-phone test pending.
+- **DEPLOYED 2026-12-05** from branch `feature/docs-receipts-shop` (Version `cdc376d2`): migrations 0003 + 0004 applied remotely; crons `0 0 1 * *` + `0 21 * * *` active. **Branch not yet merged into `main` / not pushed** — merge it so `main` matches production.
+- Pre-deploy remote snapshot: `local-backups/pre-deploy-2026-12-05.sql` (gitignored). Row counts identical before/after migration (13 students, 11 txns, 25 charges, 26 attendance, 1 product). First R2 backup `backups/2026-12-05.json.gz` (144 rows).
+- Live accounts: `admin` (sir, password known only to him/user) and `owner` (created at deploy; password in gitignored `.env.credentials`). Local test logins are in the same file.
+- Verified live: all public/admin/owner pages 200; shop config 80/140; owner sees all data; backup + trash endpoints work; no horizontal overflow at 320–1920 px (147 local page/size combos + live public pages).
+- Shop is empty until sir turns on "Show in online shop" for products (none are in the shop yet).
+- Unverified: Web Share on a real phone; offline document upload in a browser (sync-engine test covers it); APK v1.2.0 real-phone test. The APK needs no rebuild (web-only change; SW Reload prompt).
 
 ## 10. Next steps / gotchas
 - Custom domain: change `twaHost`, serve `assetlinks.json`, rebuild/reinstall APK.
