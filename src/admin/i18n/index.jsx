@@ -4,6 +4,9 @@ import common from './common.js';
 import students from './students.js';
 import money from './money.js';
 import dashboard from './dashboard.js';
+import documents from './documents.js';
+import receipt from './receipt.js';
+import shop from './shop.js';
 
 const STORAGE_KEY = 'admin.lang';
 
@@ -35,8 +38,24 @@ function lookup(obj, path) {
 }
 
 const DICTIONARIES = {
-  en: { ...common.en, ...students.en, ...money.en, ...dashboard.en },
-  bn: { ...common.bn, ...students.bn, ...money.bn, ...dashboard.bn },
+  en: {
+    ...common.en,
+    ...students.en,
+    ...money.en,
+    ...dashboard.en,
+    ...documents.en,
+    ...receipt.en,
+    ...shop.en,
+  },
+  bn: {
+    ...common.bn,
+    ...students.bn,
+    ...money.bn,
+    ...dashboard.bn,
+    ...documents.bn,
+    ...receipt.bn,
+    ...shop.bn,
+  },
 };
 
 const LangContext = createContext({

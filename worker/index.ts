@@ -17,6 +17,9 @@ import exportRoutes from './routes/export';
 import settingsRoutes from './routes/settings';
 import syncRoutes from './routes/sync';
 import appRoutes from './routes/app';
+import documentsRoutes from './routes/documents';
+import shopRoutes from './routes/shop';
+import ordersRoutes from './routes/orders';
 
 const app = new Hono<AppEnv>().basePath('/api');
 
@@ -35,7 +38,11 @@ app.use('*', async (c, next) => {
   if (
     (c.req.method === 'POST' && c.req.path === '/api/auth/login') ||
     ((c.req.method === 'GET' || c.req.method === 'HEAD') &&
-      (c.req.path === '/api/app/latest' || c.req.path === '/api/app/download'))
+      (c.req.path === '/api/app/latest' ||
+        c.req.path === '/api/app/download' ||
+        c.req.path === '/api/shop/products' ||
+        c.req.path.startsWith('/api/shop/image/'))) ||
+    (c.req.method === 'POST' && c.req.path === '/api/shop/orders')
   ) {
     return next();
   }
@@ -55,6 +62,9 @@ app.route('/', exportRoutes);
 app.route('/', settingsRoutes);
 app.route('/', syncRoutes);
 app.route('/', appRoutes);
+app.route('/', documentsRoutes);
+app.route('/', shopRoutes);
+app.route('/', ordersRoutes);
 
 export default {
   fetch: app.fetch,

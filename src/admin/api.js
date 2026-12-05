@@ -1,5 +1,5 @@
 import { offlineError } from './offline/errors.js';
-import { notifyPhotoChange } from './offline/photos.js';
+import { notifyFileChange, notifyPhotoChange } from './offline/photos.js';
 import { db, local } from './offline/runtime.js';
 import { scheduleSync } from './offline/sync.js';
 
@@ -128,6 +128,20 @@ export const get = (path) => api(path, { method: 'GET' });
 export const post = (path, body) => api(path, { method: 'POST', body });
 export const put = (path, body) => api(path, { method: 'PUT', body });
 export const del = (path, body) => api(path, { method: 'DELETE', body });
+
+/**
+ * Queue raw file bytes for a PUT to `path` (e.g. `/api/documents/:id/file`, `/api/products/:id/image`).
+ * Uploaded by the sync engine after the outbox drains; one pending file per path (a newer one replaces it).
+ * Returns an immediate object-URL preview.
+ */
+export async function queueUpload(path, blob) {
+  await db.fileQueue.put({ path, blob, type: blob?.type || 'application/octet-stream', at: Date.now() });
+  notifyFileChange(path);
+  scheduleSync(2000);
+  const previewUrl =
+    typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(blob) : '';
+  return { preview_url: previewUrl };
+}
 
 /** Queue raw student photo bytes (image/webp, image/jpeg, image/png) for sync and return an immediate preview URL. */
 export async function uploadPhoto(studentId, blob) {

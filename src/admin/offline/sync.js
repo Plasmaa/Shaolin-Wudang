@@ -11,6 +11,7 @@ export function createSyncEngine({
   onStatusChange,
   onPull,
   onPhotoUploaded,
+  onFileUploaded,
 } = {}) {
   let running = false;
   let rerun = false;
@@ -117,6 +118,37 @@ export function createSyncEngine({
     return 'ok';
   }
 
+  /**
+   * Upload queued raw files (student documents, product images): PUT entry.blob to entry.path.
+   * A 4xx other than 401 can never succeed (bad type, too large, row deleted), so the entry is
+   * dropped instead of retried forever; 5xx and network errors keep it for the next run.
+   */
+  async function pushFiles() {
+    if (!db.fileQueue) return 'ok';
+    const files = await db.fileQueue.toArray();
+    files.sort((a, b) => (a.at || 0) - (b.at || 0));
+    for (const entry of files) {
+      let res;
+      try {
+        res = await fetchImpl(entry.path, {
+          method: 'PUT',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': entry.type || entry.blob?.type || 'application/octet-stream' },
+          body: entry.blob,
+        });
+      } catch {
+        return 'network_error';
+      }
+      if (res.status === 401) return 'unauthorized';
+      if (res.ok || (res.status >= 400 && res.status < 500)) {
+        if (!res.ok) console.warn('Dropping queued upload', entry.path, res.status);
+        await db.fileQueue.delete(entry.path);
+        onFileUploaded?.(entry.path);
+      }
+    }
+    return 'ok';
+  }
+
   async function runOnce() {
     let stopEarly = false;
 
@@ -148,6 +180,16 @@ export function createSyncEngine({
       return { stopEarly: true };
     }
     if (photoOutcome === 'unauthorized') {
+      onStatusChange?.({ authRequired: true });
+      return { stopEarly: true };
+    }
+
+    // 2b. Push queued files (documents, product images). Their rows were created by outbox ops above.
+    const fileOutcome = await pushFiles();
+    if (fileOutcome === 'network_error') {
+      return { stopEarly: true };
+    }
+    if (fileOutcome === 'unauthorized') {
       onStatusChange?.({ authRequired: true });
       return { stopEarly: true };
     }

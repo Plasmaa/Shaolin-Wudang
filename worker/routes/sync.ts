@@ -18,6 +18,9 @@ const SYNCED_TABLES = [
   'sale_item',
   'attendance',
   'setting',
+  'student_document',
+  'shop_order',
+  'shop_order_item',
 ] as const;
 
 type SyncedTable = (typeof SYNCED_TABLES)[number];

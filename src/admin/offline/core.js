@@ -23,10 +23,36 @@ export const SYNCED_STORES = {
   sale: 'id, party_id, date, _op',
   sale_item: 'id, sale_id, product_id, _op',
   setting: 'key, _op',
+  student_document: 'id, student_id, _op',
+  shop_order: 'id, status, _op',
+  shop_order_item: 'id, order_id, _op',
 };
 export const SYNCED_TABLES = Object.keys(SYNCED_STORES);
 
 const LOCAL_STORES = {
+  outbox: '++seq, opId, status',
+  meta: 'key',
+  httpCache: 'path',
+  photoQueue: 'studentId',
+  fileQueue: 'path',
+};
+
+// Dexie v1 schema, frozen: v2 adds the documents/shop stores and fileQueue.
+const V1_STORES = {
+  student: 'id, sn, status, _op',
+  party: 'id, student_id, kind, _op',
+  belt: 'id, sort_order, _op',
+  belt_promotion: 'id, student_id, belt_id, _op',
+  attendance: '[student_id+date], date, student_id, _op',
+  fee_pause: 'id, student_id, _op',
+  charge: 'id, party_id, sale_id, category, month, _op',
+  txn: 'id, party_id, sale_id, date, _op',
+  category: 'id, &key, _op',
+  product: 'id, _op',
+  stock_move: 'id, product_id, sale_id, _op',
+  sale: 'id, party_id, date, _op',
+  sale_item: 'id, sale_id, product_id, _op',
+  setting: 'key, _op',
   outbox: '++seq, opId, status',
   meta: 'key',
   httpCache: 'path',
@@ -36,7 +62,12 @@ const LOCAL_STORES = {
 /** Open the replica. Pass `indexedDB`/`IDBKeyRange` to use a non-global implementation (tests). */
 export function openDb({ name = 'sw-admin', indexedDB, IDBKeyRange } = {}) {
   const db = new Dexie(name, indexedDB ? { indexedDB, IDBKeyRange } : undefined);
-  db.version(1).stores({ ...SYNCED_STORES, ...LOCAL_STORES });
+  db.version(1).stores(V1_STORES);
+  // v2: new synced tables and new product columns. Existing replicas only hold an incremental
+  // cursor, so force one full snapshot to backfill rows that changed before the upgrade.
+  db.version(2)
+    .stores({ ...SYNCED_STORES, ...LOCAL_STORES })
+    .upgrade((tx) => tx.table('meta').put({ key: 'needsFullPull', value: true }));
   return db;
 }
 

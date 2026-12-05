@@ -1,5 +1,5 @@
 import { createLocalApi, openDb } from './core.js';
-import { bindPhotosDb, notifyPhotoChange } from './photos.js';
+import { bindPhotosDb, notifyFileChange, notifyPhotoChange } from './photos.js';
 import { bindStatusDb, refreshSyncStatus, setSyncStatus } from './status.js';
 import { configureSync, scheduleSync } from './sync.js';
 
@@ -19,6 +19,7 @@ configureSync({
   db,
   onStatusChange: setSyncStatus,
   onPhotoUploaded: notifyPhotoChange,
+  onFileUploaded: notifyFileChange,
 });
 
 if (typeof navigator !== 'undefined' && navigator.storage?.persist) {

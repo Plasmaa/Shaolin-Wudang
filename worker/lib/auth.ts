@@ -167,16 +167,27 @@ export async function pruneExpiredAuth(db: D1Database): Promise<void> {
   ]);
 }
 
-/** Require application/json on mutating methods except PUT /api/students/:id/photo (image/*). */
+/**
+ * Require application/json on mutating methods, except raw uploads:
+ * PUT /api/students/:id/photo and /api/products/:id/image (image/*),
+ * PUT /api/documents/:id/file (image/* or application/pdf).
+ */
 export const requireJsonForMutations: MiddlewareHandler<AppEnv> = async (c, next) => {
   const method = c.req.method.toUpperCase();
   if (method === 'POST' || method === 'PUT' || method === 'DELETE' || method === 'PATCH') {
     const contentType = (c.req.header('Content-Type') || '').split(';')[0].trim().toLowerCase();
-    const isPhotoUpload =
-      method === 'PUT' && /^\/api\/students\/[^/]+\/photo$/.test(c.req.path);
+    const isImageUpload =
+      method === 'PUT' &&
+      (/^\/api\/students\/[^/]+\/photo$/.test(c.req.path) ||
+        /^\/api\/products\/[^/]+\/image$/.test(c.req.path));
+    const isDocumentUpload = method === 'PUT' && /^\/api\/documents\/[^/]+\/file$/.test(c.req.path);
 
-    if (isPhotoUpload) {
+    if (isImageUpload) {
       if (!contentType.startsWith('image/')) {
+        return err(c, 415, 'unsupported_media_type');
+      }
+    } else if (isDocumentUpload) {
+      if (!contentType.startsWith('image/') && contentType !== 'application/pdf') {
         return err(c, 415, 'unsupported_media_type');
       }
     } else if (contentType !== 'application/json') {
