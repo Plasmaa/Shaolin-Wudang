@@ -477,19 +477,19 @@ export default function Dues() {
           variant="ghost"
           onClick={() => setMonth((m) => prevMonth(m))}
           aria-label={t('dues.prevMonth')}
-          className="px-3"
+          className="px-3 shrink-0"
         >
           <i className="fa-solid fa-chevron-left" />
         </Button>
 
-        <div className="flex items-center gap-2">
-          <span className="text-base font-bold text-shaolin-gold">{fmtMonth(month)}</span>
+        <div className="flex items-center justify-center gap-2 min-w-0 flex-1">
+          <span className="hidden sm:inline text-base font-bold text-shaolin-gold truncate">{fmtMonth(month)}</span>
           <input
             type="month"
             aria-label={t('money.month')}
             value={month}
             onChange={(e) => e.target.value && setMonth(e.target.value)}
-            className="bg-shaolin-black border border-white/15 rounded-lg px-2 py-1 text-xs text-gray-300 focus:outline-none focus:border-shaolin-gold"
+            className="min-w-0 w-44 shrink bg-shaolin-black border border-white/15 rounded-lg px-2 py-1.5 text-sm sm:text-xs text-shaolin-gold sm:text-gray-300 focus:outline-none focus:border-shaolin-gold"
           />
         </div>
 
@@ -497,7 +497,7 @@ export default function Dues() {
           variant="ghost"
           onClick={() => setMonth((m) => nextMonth(m))}
           aria-label={t('dues.nextMonth')}
-          className="px-3"
+          className="px-3 shrink-0"
         >
           <i className="fa-solid fa-chevron-right" />
         </Button>

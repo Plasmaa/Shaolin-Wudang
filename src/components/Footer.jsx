@@ -26,8 +26,8 @@ const Footer = () => {
                         <h4 className="text-xl font-bold text-white mb-6">Contact Us</h4>
                         <ul className="space-y-3 text-gray-400 mb-6">
                             <li className="flex items-center">
-                                <i className="fa-solid fa-envelope text-shaolin-gold mr-3 w-5 text-center"></i>
-                                kungfuwushubd@gmail.com
+                                <i className="fa-solid fa-envelope text-shaolin-gold mr-3 w-5 text-center shrink-0"></i>
+                                <span className="min-w-0 break-all">kungfuwushubd@gmail.com</span>
                             </li>
                             <li className="flex items-center">
                                 <i className="fa-brands fa-whatsapp text-shaolin-gold mr-3 w-5 text-center text-lg"></i>
