@@ -20,6 +20,10 @@ import appRoutes from './routes/app';
 import documentsRoutes from './routes/documents';
 import shopRoutes from './routes/shop';
 import ordersRoutes from './routes/orders';
+import trashRoutes from './routes/trash';
+import backupsRoutes from './routes/backups';
+import adminUsersRoutes from './routes/adminUsers';
+import { runBackup } from './lib/backup';
 
 const app = new Hono<AppEnv>().basePath('/api');
 
@@ -40,8 +44,7 @@ app.use('*', async (c, next) => {
     ((c.req.method === 'GET' || c.req.method === 'HEAD') &&
       (c.req.path === '/api/app/latest' ||
         c.req.path === '/api/app/download' ||
-        c.req.path === '/api/shop/products' ||
-        c.req.path.startsWith('/api/shop/image/'))) ||
+        c.req.path.startsWith('/api/shop/'))) ||
     (c.req.method === 'POST' && c.req.path === '/api/shop/orders')
   ) {
     return next();
@@ -65,10 +68,18 @@ app.route('/', appRoutes);
 app.route('/', documentsRoutes);
 app.route('/', shopRoutes);
 app.route('/', ordersRoutes);
+app.route('/', trashRoutes);
+app.route('/', backupsRoutes);
+app.route('/', adminUsersRoutes);
 
 export default {
   fetch: app.fetch,
-  scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext) {
+  scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext) {
+    // wrangler.jsonc crons: '0 0 1 * *' = monthly tuition, '0 21 * * *' = nightly backup (03:00 Dhaka).
+    if (event.cron === '0 21 * * *') {
+      ctx.waitUntil(runBackup(env));
+      return;
+    }
     ctx.waitUntil(generateTuition(env.DB, currentMonthDhaka()));
   },
 };

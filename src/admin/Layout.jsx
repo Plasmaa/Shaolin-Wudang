@@ -9,6 +9,7 @@ import { logoutAndReset } from './offline/runtime.js';
 import { useSyncStatus } from './offline/status.js';
 import { pendingCount, syncNow } from './offline/sync.js';
 import logoRound from '../assets/logo-round.webp';
+import { useIsOwner } from './useRole.js';
 
 const SIDEBAR_ITEMS = [
   { to: '/admin', key: 'nav.dashboard', icon: 'fa-solid fa-chart-line', end: true },
@@ -21,6 +22,8 @@ const SIDEBAR_ITEMS = [
   { to: '/admin/dues', key: 'nav.dues', icon: 'fa-solid fa-file-invoice-dollar' },
   { to: '/admin/belts', key: 'nav.belts', icon: 'fa-solid fa-award' },
   { to: '/admin/settings', key: 'nav.settings', icon: 'fa-solid fa-gear' },
+  { to: '/admin/trash', key: 'nav.trash', icon: 'fa-solid fa-trash-can-arrow-up' },
+  { to: '/admin/account', key: 'nav.ownerTools', icon: 'fa-solid fa-user-shield', ownerOnly: true },
 ];
 
 const MOBILE_TABS = [
@@ -72,6 +75,7 @@ export default function Layout() {
   const { lang, toggleLang } = useLang();
   const queryClient = useQueryClient();
   const { pending } = useSyncStatus();
+  const isOwner = useIsOwner();
 
   const ordersCountQuery = useQuery({
     queryKey: ['orders', 'new'],
@@ -128,7 +132,7 @@ export default function Layout() {
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-          {SIDEBAR_ITEMS.map((item) => (
+          {SIDEBAR_ITEMS.filter((item) => !item.ownerOnly || isOwner).map((item) => (
             <NavLink
               key={item.to}
               to={item.to}

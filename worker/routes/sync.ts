@@ -21,6 +21,7 @@ const SYNCED_TABLES = [
   'student_document',
   'shop_order',
   'shop_order_item',
+  'product_image',
 ] as const;
 
 type SyncedTable = (typeof SYNCED_TABLES)[number];

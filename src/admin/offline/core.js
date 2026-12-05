@@ -26,6 +26,7 @@ export const SYNCED_STORES = {
   student_document: 'id, student_id, _op',
   shop_order: 'id, status, _op',
   shop_order_item: 'id, order_id, _op',
+  product_image: 'id, product_id, _op',
 };
 export const SYNCED_TABLES = Object.keys(SYNCED_STORES);
 
@@ -59,15 +60,26 @@ const V1_STORES = {
   photoQueue: 'studentId',
 };
 
+// Dexie v2 schema, frozen: v3 adds product_image.
+const V2_STORES = {
+  ...V1_STORES,
+  student_document: 'id, student_id, _op',
+  shop_order: 'id, status, _op',
+  shop_order_item: 'id, order_id, _op',
+  fileQueue: 'path',
+};
+
+const forceFullPull = (tx) => tx.table('meta').put({ key: 'needsFullPull', value: true });
+
 /** Open the replica. Pass `indexedDB`/`IDBKeyRange` to use a non-global implementation (tests). */
 export function openDb({ name = 'sw-admin', indexedDB, IDBKeyRange } = {}) {
   const db = new Dexie(name, indexedDB ? { indexedDB, IDBKeyRange } : undefined);
   db.version(1).stores(V1_STORES);
   // v2: new synced tables and new product columns. Existing replicas only hold an incremental
   // cursor, so force one full snapshot to backfill rows that changed before the upgrade.
-  db.version(2)
-    .stores({ ...SYNCED_STORES, ...LOCAL_STORES })
-    .upgrade((tx) => tx.table('meta').put({ key: 'needsFullPull', value: true }));
+  // Every schema change = a new version whose upgrade forces one full pull (see docs/sync.md §3).
+  db.version(2).stores(V2_STORES).upgrade(forceFullPull);
+  db.version(3).stores({ ...SYNCED_STORES, ...LOCAL_STORES }).upgrade(forceFullPull);
   return db;
 }
 

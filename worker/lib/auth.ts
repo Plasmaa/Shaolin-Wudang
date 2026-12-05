@@ -169,7 +169,7 @@ export async function pruneExpiredAuth(db: D1Database): Promise<void> {
 
 /**
  * Require application/json on mutating methods, except raw uploads:
- * PUT /api/students/:id/photo and /api/products/:id/image (image/*),
+ * PUT /api/students/:id/photo and /api/product-images/:id/file (image/*),
  * PUT /api/documents/:id/file (image/* or application/pdf).
  */
 export const requireJsonForMutations: MiddlewareHandler<AppEnv> = async (c, next) => {
@@ -179,6 +179,8 @@ export const requireJsonForMutations: MiddlewareHandler<AppEnv> = async (c, next
     const isImageUpload =
       method === 'PUT' &&
       (/^\/api\/students\/[^/]+\/photo$/.test(c.req.path) ||
+        /^\/api\/product-images\/[^/]+\/file$/.test(c.req.path) ||
+        // shortcut: legacy single-image route, removed by the product-gallery work.
         /^\/api\/products\/[^/]+\/image$/.test(c.req.path));
     const isDocumentUpload = method === 'PUT' && /^\/api\/documents\/[^/]+\/file$/.test(c.req.path);
 
@@ -206,9 +208,13 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
 
   const tokenHash = await sha256Hex(token);
   const row = await c.env.DB
-    .prepare('SELECT user_id, expires_at FROM session WHERE token_hash = ?')
+    .prepare(
+      `SELECT s.user_id, s.expires_at, u.role
+       FROM session s JOIN admin_user u ON u.id = s.user_id
+       WHERE s.token_hash = ?`,
+    )
     .bind(tokenHash)
-    .first<{ user_id: number; expires_at: number }>();
+    .first<{ user_id: number; expires_at: number; role: 'admin' | 'owner' }>();
 
   const now = Date.now();
   if (!row) {
@@ -220,6 +226,8 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   }
 
   c.set('userId', row.user_id);
+  c.set('role', row.role === 'owner' ? 'owner' : 'admin');
+  c.set('sessionHash', tokenHash);
 
   if (row.expires_at - now < SLIDE_THRESHOLD_MS) {
     const newExpiry = now + SESSION_TTL_MS;
@@ -230,5 +238,13 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
     setSessionCookie(c, token);
   }
 
+  return next();
+};
+
+/** Owner-only routes (the developer's account). Must run after requireAuth. */
+export const requireOwner: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (c.var.role !== 'owner') {
+    return err(c, 403, 'forbidden');
+  }
   return next();
 };
