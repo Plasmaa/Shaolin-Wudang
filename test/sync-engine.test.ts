@@ -672,7 +672,7 @@ describe('sync engine (docs/sync.md §5)', () => {
 
     await engine.syncNow();
 
-    expect((await db.fileQueue.toArray()).map((e) => e.path)).toEqual([retryPath]);
+    expect((await db.fileQueue.toArray()).map((e: { path: string }) => e.path)).toEqual([retryPath]);
     expect(uploadedFiles.sort()).toEqual([missingPath, okPath].sort());
     const localDoc = await db.student_document.get(docId);
     expect(localDoc?.file_key).toMatch(new RegExp(`^documents/${stuId}-.*\.pdf$`));
