@@ -4,6 +4,7 @@ import { newId } from '../../shared/ids';
 import type { AppEnv } from '../env';
 import { isDate } from '../lib/dates';
 import { clientIdSchema, err, parse } from '../lib/http';
+import { buildTrashPayload, trashStatement } from '../lib/trash';
 
 const idParamSchema = z.coerce.number().int().positive();
 const hexColorSchema = z.string().trim().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/);
@@ -174,9 +175,9 @@ r.delete('/belts/:id', async (c) => {
   const db = c.env.DB;
 
   const existing = await db
-    .prepare('SELECT id FROM belt WHERE id = ?')
+    .prepare('SELECT * FROM belt WHERE id = ?')
     .bind(id)
-    .first<{ id: number }>();
+    .first<Record<string, unknown> & { id: number; name_en: string }>();
   if (!existing) {
     return err(c, 404, 'not_found');
   }
@@ -189,7 +190,14 @@ r.delete('/belts/:id', async (c) => {
     return err(c, 409, 'in_use');
   }
 
-  await db.prepare('DELETE FROM belt WHERE id = ?').bind(id).run();
+  await db.batch([
+    trashStatement(db, {
+      kind: 'belt',
+      label: `Belt ${existing.name_en}`,
+      payload: buildTrashPayload({ belt: [existing] }),
+    }),
+    db.prepare('DELETE FROM belt WHERE id = ?').bind(id),
+  ]);
   return c.json({ ok: true });
 });
 
@@ -287,13 +295,31 @@ r.post('/students/:id/promote', async (c) => {
 
 r.delete('/promotions/:id', async (c) => {
   const id = parse(idParamSchema, c.req.param('id'));
-  const res = await c.env.DB
-    .prepare('DELETE FROM belt_promotion WHERE id = ?')
+  const db = c.env.DB;
+
+  const existing = await db
+    .prepare('SELECT * FROM belt_promotion WHERE id = ?')
     .bind(id)
-    .run();
-  if ((res.meta.changes ?? 0) === 0) {
+    .first<Record<string, unknown> & { id: number; student_id: number; belt_id: number; date: string }>();
+  if (!existing) {
     return err(c, 404, 'not_found');
   }
+
+  const [studentRow, beltRow] = await Promise.all([
+    db.prepare('SELECT name FROM student WHERE id = ?').bind(existing.student_id).first<{ name: string }>(),
+    db.prepare('SELECT name_en FROM belt WHERE id = ?').bind(existing.belt_id).first<{ name_en: string }>(),
+  ]);
+  const beltPart = beltRow ? beltRow.name_en : `Belt #${existing.belt_id}`;
+  const studentPart = studentRow ? ` - ${studentRow.name}` : '';
+
+  await db.batch([
+    trashStatement(db, {
+      kind: 'promotion',
+      label: `Promotion ${beltPart}${studentPart} (${existing.date})`,
+      payload: buildTrashPayload({ belt_promotion: [existing] }),
+    }),
+    db.prepare('DELETE FROM belt_promotion WHERE id = ?').bind(id),
+  ]);
   return c.json({ ok: true });
 });
 

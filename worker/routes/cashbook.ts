@@ -4,6 +4,7 @@ import { newId } from '../../shared/ids';
 import type { AppEnv } from '../env';
 import { isDate } from '../lib/dates';
 import { clientIdSchema, err, parse } from '../lib/http';
+import { buildTrashPayload, fmtTrashAmount, trashStatement } from '../lib/trash';
 
 const r = new Hono<AppEnv>();
 
@@ -244,13 +245,40 @@ r.delete('/txns/:id', async (c) => {
   if (!id) return err(c, 404, 'not_found');
 
   const existing = await c.env.DB
-    .prepare('SELECT id, sale_id FROM txn WHERE id = ?')
+    .prepare('SELECT * FROM txn WHERE id = ?')
     .bind(id)
-    .first<{ id: number; sale_id: number | null }>();
+    .first<
+      Record<string, unknown> & {
+        id: number;
+        date: string;
+        direction: 'in' | 'out';
+        amount: number;
+        party_id: number | null;
+        sale_id: number | null;
+      }
+    >();
   if (!existing) return err(c, 404, 'not_found');
   if (existing.sale_id !== null) return err(c, 409, 'linked_to_sale');
 
-  await c.env.DB.prepare('DELETE FROM txn WHERE id = ?').bind(id).run();
+  const party =
+    existing.party_id !== null
+      ? await c.env.DB
+          .prepare('SELECT name FROM party WHERE id = ?')
+          .bind(existing.party_id)
+          .first<{ name: string }>()
+      : null;
+
+  const prefix = existing.direction === 'in' ? 'Payment' : 'Expense';
+  const label = `${prefix} ৳${fmtTrashAmount(existing.amount)}${party ? ` - ${party.name}` : ''} (${existing.date})`;
+
+  await c.env.DB.batch([
+    trashStatement(c.env.DB, {
+      kind: 'txn',
+      label,
+      payload: buildTrashPayload({ txn: [existing] }),
+    }),
+    c.env.DB.prepare('DELETE FROM txn WHERE id = ?').bind(id),
+  ]);
   return c.json({ ok: true });
 });
 

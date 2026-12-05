@@ -245,7 +245,7 @@ describe('students and belts', () => {
     expect(charge).toEqual({ category: 'grading', amount: 600, date: '2026-04-01' });
   });
 
-  it('uploads and serves student photo via R2 and deletes old photo on replace', async () => {
+  it('uploads and serves student photo via R2 and keeps the old photo on replace', async () => {
     const createRes = await apiFetch('/students', {
       method: 'POST',
       body: JSON.stringify({
@@ -282,7 +282,7 @@ describe('students and belts', () => {
     expect(up2.status).toBe(200);
     const { photo_url: url2 } = (await up2.json()) as { photo_url: string };
     expect(url2).not.toBe(url1);
-    expect(await env.PHOTOS.get(key1)).toBeNull();
+    expect(await env.PHOTOS.get(key1)).not.toBeNull(); // old photo kept (never delete R2 objects)
 
     // Unsupported image type -> 415
     const badType = await apiFetch(`/students/${student.id}/photo`, {

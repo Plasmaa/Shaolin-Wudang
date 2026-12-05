@@ -5,6 +5,7 @@ import type { AppEnv } from '../env';
 import { isDate, isMonth } from '../lib/dates';
 import { clientIdSchema, err, parse } from '../lib/http';
 import { allocateFifo, partyBalances } from '../lib/ledger';
+import { buildTrashPayload, fmtTrashAmount, trashStatement } from '../lib/trash';
 
 const r = new Hono<AppEnv>();
 
@@ -247,9 +248,9 @@ r.delete('/parties/:id', async (c) => {
   if (!id) return err(c, 404, 'not_found');
 
   const existing = await c.env.DB
-    .prepare('SELECT id, kind, student_id FROM party WHERE id = ?')
+    .prepare('SELECT * FROM party WHERE id = ?')
     .bind(id)
-    .first<{ id: number; kind: string; student_id: number | null }>();
+    .first<Record<string, unknown> & { id: number; kind: string; student_id: number | null; name: string }>();
   if (!existing) return err(c, 404, 'not_found');
 
   if (existing.kind === 'student' || existing.student_id !== null) {
@@ -270,7 +271,14 @@ r.delete('/parties/:id', async (c) => {
     return err(c, 409, 'has_records');
   }
 
-  await c.env.DB.prepare('DELETE FROM party WHERE id = ?').bind(id).run();
+  await c.env.DB.batch([
+    trashStatement(c.env.DB, {
+      kind: 'party',
+      label: `Khata contact ${existing.name}`,
+      payload: buildTrashPayload({ party: [existing] }),
+    }),
+    c.env.DB.prepare('DELETE FROM party WHERE id = ?').bind(id),
+  ]);
   return c.json({ ok: true });
 });
 
@@ -466,13 +474,40 @@ r.delete('/charges/:id', async (c) => {
   if (!id) return err(c, 404, 'not_found');
 
   const existing = await c.env.DB
-    .prepare('SELECT id, sale_id FROM charge WHERE id = ?')
+    .prepare('SELECT * FROM charge WHERE id = ?')
     .bind(id)
-    .first<{ id: number; sale_id: number | null }>();
+    .first<
+      Record<string, unknown> & {
+        id: number;
+        party_id: number;
+        date: string;
+        amount: number;
+        category: string;
+        month: string | null;
+        sale_id: number | null;
+      }
+    >();
   if (!existing) return err(c, 404, 'not_found');
   if (existing.sale_id !== null) return err(c, 409, 'linked_to_sale');
 
-  await c.env.DB.prepare('DELETE FROM charge WHERE id = ?').bind(id).run();
+  const party = await c.env.DB
+    .prepare('SELECT name FROM party WHERE id = ?')
+    .bind(existing.party_id)
+    .first<{ name: string }>();
+  const catName = existing.category.charAt(0).toUpperCase() + existing.category.slice(1);
+  const label =
+    existing.category === 'tuition' && existing.month
+      ? `Tuition charge ${existing.month}${party ? ` - ${party.name}` : ''}`
+      : `${catName} charge ৳${fmtTrashAmount(existing.amount)}${party ? ` - ${party.name}` : ''} (${existing.date})`;
+
+  await c.env.DB.batch([
+    trashStatement(c.env.DB, {
+      kind: 'charge',
+      label,
+      payload: buildTrashPayload({ charge: [existing] }),
+    }),
+    c.env.DB.prepare('DELETE FROM charge WHERE id = ?').bind(id),
+  ]);
   return c.json({ ok: true });
 });
 

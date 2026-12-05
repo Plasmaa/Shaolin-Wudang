@@ -5,6 +5,7 @@ import type { AppEnv } from '../env';
 import { currentMonthDhaka, isDate } from '../lib/dates';
 import { clientIdSchema, err, parse } from '../lib/http';
 import { partyBalances } from '../lib/ledger';
+import { buildTrashPayload, trashStatement } from '../lib/trash';
 
 const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 const PHOTO_MIME_TO_EXT: Record<string, string> = {
@@ -478,9 +479,9 @@ r.delete('/students/:id', async (c) => {
   const db = c.env.DB;
 
   const existing = await db
-    .prepare('SELECT id, photo_key FROM student WHERE id = ?')
+    .prepare('SELECT * FROM student WHERE id = ?')
     .bind(id)
-    .first<{ id: number; photo_key: string | null }>();
+    .first<Record<string, unknown> & { id: number; sn: number; name: string }>();
   if (!existing) {
     return err(c, 404, 'not_found');
   }
@@ -512,19 +513,38 @@ r.delete('/students/:id', async (c) => {
     return err(c, 409, 'has_records');
   }
 
-  const docRows = await db
-    .prepare('SELECT file_key FROM student_document WHERE student_id = ? AND file_key IS NOT NULL')
-    .bind(id)
-    .all<{ file_key: string }>();
+  const [partyRes, promoRes, pauseRes, docRes] = await Promise.all([
+    db.prepare('SELECT * FROM party WHERE student_id = ?').bind(id).all<Record<string, unknown>>(),
+    db
+      .prepare('SELECT * FROM belt_promotion WHERE student_id = ?')
+      .bind(id)
+      .all<Record<string, unknown>>(),
+    db
+      .prepare('SELECT * FROM fee_pause WHERE student_id = ?')
+      .bind(id)
+      .all<Record<string, unknown>>(),
+    db
+      .prepare('SELECT * FROM student_document WHERE student_id = ?')
+      .bind(id)
+      .all<Record<string, unknown>>(),
+  ]);
 
-  await db.prepare('DELETE FROM student WHERE id = ?').bind(id).run();
-  if (existing.photo_key) {
-    await c.env.PHOTOS.delete(existing.photo_key);
-  }
-  const docKeys = docRows.results.map((d) => d.file_key).filter(Boolean);
-  if (docKeys.length > 0) {
-    await c.env.PHOTOS.delete(docKeys);
-  }
+  const payload = buildTrashPayload({
+    student: [existing],
+    party: partyRes.results,
+    belt_promotion: promoRes.results,
+    fee_pause: pauseRes.results,
+    student_document: docRes.results,
+  });
+
+  await db.batch([
+    trashStatement(db, {
+      kind: 'student',
+      label: `Student #${existing.sn} ${existing.name}`,
+      payload,
+    }),
+    db.prepare('DELETE FROM student WHERE id = ?').bind(id),
+  ]);
   return c.json({ ok: true });
 });
 
@@ -564,9 +584,7 @@ r.put('/students/:id/photo', async (c) => {
     .bind(key, id)
     .run();
 
-  if (existing.photo_key && existing.photo_key !== key) {
-    await c.env.PHOTOS.delete(existing.photo_key);
-  }
+  // Data-safety rule: R2 objects are never deleted; the previous photo stays in the bucket.
 
   return c.json({ photo_url: `/api/photos/${key}` });
 });

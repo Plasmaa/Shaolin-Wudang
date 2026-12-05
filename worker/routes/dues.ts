@@ -6,6 +6,7 @@ import { currentMonthDhaka, isMonth, prevMonth } from '../lib/dates';
 import { generateTuition } from '../lib/dues';
 import { clientIdSchema, err, parse } from '../lib/http';
 import { allocateFifo, type FifoChargeInput, partyBalances } from '../lib/ledger';
+import { buildTrashPayload, trashStatement } from '../lib/trash';
 
 const r = new Hono<AppEnv>();
 
@@ -317,12 +318,36 @@ r.delete('/pauses/:id', async (c) => {
   if (!id) return err(c, 404, 'not_found');
 
   const existing = await c.env.DB
-    .prepare('SELECT id FROM fee_pause WHERE id = ?')
+    .prepare('SELECT * FROM fee_pause WHERE id = ?')
     .bind(id)
-    .first<{ id: number }>();
+    .first<
+      Record<string, unknown> & {
+        id: number;
+        student_id: number;
+        from_month: string;
+        to_month: string | null;
+      }
+    >();
   if (!existing) return err(c, 404, 'not_found');
 
-  await c.env.DB.prepare('DELETE FROM fee_pause WHERE id = ?').bind(id).run();
+  const student = await c.env.DB
+    .prepare('SELECT name FROM student WHERE id = ?')
+    .bind(existing.student_id)
+    .first<{ name: string }>();
+
+  const range = existing.to_month
+    ? `${existing.from_month} to ${existing.to_month}`
+    : existing.from_month;
+  const label = `Fee pause ${range}${student ? ` - ${student.name}` : ''}`;
+
+  await c.env.DB.batch([
+    trashStatement(c.env.DB, {
+      kind: 'pause',
+      label,
+      payload: buildTrashPayload({ fee_pause: [existing] }),
+    }),
+    c.env.DB.prepare('DELETE FROM fee_pause WHERE id = ?').bind(id),
+  ]);
   return c.json({ ok: true });
 });
 

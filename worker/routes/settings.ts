@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { newId } from '../../shared/ids';
 import type { AppEnv } from '../env';
 import { clientIdSchema, err, parse } from '../lib/http';
+import { buildTrashPayload, trashStatement } from '../lib/trash';
 
 const nonNegIntString = z.union([
   z.string().regex(/^\d+$/, 'Must be a non-negative integer'),
@@ -214,9 +215,9 @@ r.delete('/categories/:id', async (c) => {
   const db = c.env.DB;
 
   const existing = await db
-    .prepare('SELECT id, key, system FROM category WHERE id = ?')
+    .prepare('SELECT * FROM category WHERE id = ?')
     .bind(id)
-    .first<{ id: number; key: string; system: number }>();
+    .first<Record<string, unknown> & { id: number; key: string; name_en: string; system: number }>();
   if (!existing) {
     return err(c, 404, 'not_found');
   }
@@ -233,7 +234,14 @@ r.delete('/categories/:id', async (c) => {
     return err(c, 409, 'in_use');
   }
 
-  await db.prepare('DELETE FROM category WHERE id = ?').bind(id).run();
+  await db.batch([
+    trashStatement(db, {
+      kind: 'category',
+      label: `Category ${existing.name_en}`,
+      payload: buildTrashPayload({ category: [existing] }),
+    }),
+    db.prepare('DELETE FROM category WHERE id = ?').bind(id),
+  ]);
   return c.json({ ok: true });
 });
 

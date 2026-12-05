@@ -136,7 +136,7 @@ describe('student documents', () => {
     expect((await tooLong.json() as { error: string }).error).toBe('validation');
   });
 
-  it('uploads png & pdf to R2, sets headers, replaces old object, validates limits/types, and deletes', async () => {
+  it('uploads png & pdf to R2, sets headers, keeps replaced objects, validates limits/types, and deletes', async () => {
     const student = await createStudent('Tariq');
 
     const createImg = await apiFetch(`/students/${student.id}/documents`, {
@@ -179,7 +179,7 @@ describe('student documents', () => {
     expect(getPng.headers.get('content-disposition')).toBe('inline');
     expect(new Uint8Array(await getPng.arrayBuffer())).toEqual(pngBytes);
 
-    // Replace with WebP -> deletes old R2 object
+    // Replace with WebP -> old R2 object is kept (never delete R2 objects)
     const webpBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 7, 8, 9]);
     const upWebp = await apiFetch(`/documents/${imgDoc.id}/file`, {
       method: 'PUT',
@@ -190,7 +190,7 @@ describe('student documents', () => {
     const upWebpBody = (await upWebp.json()) as { document: { file_url: string; mime: string } };
     expect(upWebpBody.document.mime).toBe('image/webp');
     expect(upWebpBody.document.file_url).not.toBe(upPngBody.document.file_url);
-    expect(await env.PHOTOS.get(key1)).toBeNull();
+    expect(await env.PHOTOS.get(key1)).not.toBeNull();
     const key2 = upWebpBody.document.file_url.replace('/api/documents/file/', '');
 
     // Upload PDF -> 200 and file_url
@@ -255,11 +255,11 @@ describe('student documents', () => {
     const wrongPrefix = await apiFetch('/documents/file/students/secret.png');
     expect(wrongPrefix.status).toBe(404);
 
-    // DELETE removes row + R2 object
+    // DELETE removes row but keeps R2 object (recycle bin)
     const delDoc = await apiFetch(`/documents/${imgDoc.id}`, { method: 'DELETE' });
     expect(delDoc.status).toBe(200);
     expect(await delDoc.json()).toEqual({ ok: true });
-    expect(await env.PHOTOS.get(key2)).toBeNull();
+    expect(await env.PHOTOS.get(key2)).not.toBeNull();
     const rowAfterDel = await env.DB
       .prepare('SELECT id FROM student_document WHERE id = ?')
       .bind(imgDoc.id)
@@ -298,6 +298,6 @@ describe('student documents', () => {
       .bind(student.id)
       .all();
     expect(remainingDocs.results).toHaveLength(0);
-    expect(await env.PHOTOS.get(r2Key)).toBeNull();
+    expect(await env.PHOTOS.get(r2Key)).not.toBeNull();
   });
 });

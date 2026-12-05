@@ -4,6 +4,7 @@ import { newId } from '../../shared/ids';
 import type { AppEnv } from '../env';
 import { isDate } from '../lib/dates';
 import { clientIdSchema, err, parse } from '../lib/http';
+import { buildTrashPayload, fmtTrashAmount, trashStatement } from '../lib/trash';
 
 const r = new Hono<AppEnv>();
 
@@ -492,14 +493,27 @@ r.delete('/product-images/:id', async (c) => {
   if (!id) return err(c, 404, 'not_found');
 
   const existing = await c.env.DB
-    .prepare('SELECT id FROM product_image WHERE id = ?')
+    .prepare('SELECT * FROM product_image WHERE id = ?')
     .bind(id)
-    .first<{ id: number }>();
+    .first<Record<string, unknown> & { id: number; product_id: number }>();
   if (!existing) {
     return err(c, 404, 'not_found');
   }
 
-  await c.env.DB.prepare('DELETE FROM product_image WHERE id = ?').bind(id).run();
+  const product = await c.env.DB
+    .prepare('SELECT name_en FROM product WHERE id = ?')
+    .bind(existing.product_id)
+    .first<{ name_en: string }>();
+  const label = product ? `Product photo - ${product.name_en}` : `Product photo #${existing.id}`;
+
+  await c.env.DB.batch([
+    trashStatement(c.env.DB, {
+      kind: 'product_image',
+      label,
+      payload: buildTrashPayload({ product_image: [existing] }),
+    }),
+    c.env.DB.prepare('DELETE FROM product_image WHERE id = ?').bind(id),
+  ]);
   return c.json({ ok: true });
 });
 
@@ -546,7 +560,10 @@ r.delete('/products/:id', async (c) => {
   const id = parseId(c.req.param('id'));
   if (!id) return err(c, 404, 'not_found');
 
-  const existing = await loadProduct(c.env.DB, id);
+  const existing = await c.env.DB
+    .prepare('SELECT * FROM product WHERE id = ?')
+    .bind(id)
+    .first<Record<string, unknown> & { id: number; name_en: string }>();
   if (!existing) return err(c, 404, 'not_found');
 
   const refs = await c.env.DB
@@ -561,7 +578,22 @@ r.delete('/products/:id', async (c) => {
   if (refs && (refs.has_moves || refs.has_sales)) {
     await c.env.DB.prepare('UPDATE product SET active = 0 WHERE id = ?').bind(id).run();
   } else {
+    const { results: imageRows } = await c.env.DB
+      .prepare('SELECT * FROM product_image WHERE product_id = ?')
+      .bind(id)
+      .all<Record<string, unknown>>();
+
+    const payload = buildTrashPayload({
+      product: [existing],
+      product_image: imageRows,
+    });
+
     await c.env.DB.batch([
+      trashStatement(c.env.DB, {
+        kind: 'product',
+        label: `Product ${existing.name_en}`,
+        payload,
+      }),
       c.env.DB.prepare('DELETE FROM product_image WHERE product_id = ?').bind(id),
       c.env.DB.prepare('DELETE FROM product WHERE id = ?').bind(id),
     ]);
@@ -854,24 +886,65 @@ r.delete('/sales/:id', async (c) => {
   if (!id) return err(c, 404, 'not_found');
 
   const existing = await c.env.DB
-    .prepare('SELECT id FROM sale WHERE id = ?')
+    .prepare('SELECT * FROM sale WHERE id = ?')
     .bind(id)
-    .first<{ id: number }>();
+    .first<Record<string, unknown> & { id: number; date: string; total: number }>();
   if (!existing) return err(c, 404, 'not_found');
 
-  const { results: saleItems } = await c.env.DB
-    .prepare('SELECT product_id, SUM(qty) AS qty FROM sale_item WHERE sale_id = ? GROUP BY product_id')
-    .bind(id)
-    .all<{ product_id: number; qty: number }>();
-
-  const stmts: D1PreparedStatement[] = saleItems.map((it) =>
+  const [saleItemsRes, stockMovesRes, chargesRes, txnsRes] = await Promise.all([
     c.env.DB
-      .prepare('UPDATE product SET stock_qty = stock_qty + ? WHERE id = ?')
-      .bind(it.qty, it.product_id),
-  );
-  stmts.push(c.env.DB.prepare('DELETE FROM sale WHERE id = ?').bind(id));
+      .prepare('SELECT * FROM sale_item WHERE sale_id = ?')
+      .bind(id)
+      .all<Record<string, unknown> & { product_id: number; qty: number }>(),
+    c.env.DB
+      .prepare('SELECT * FROM stock_move WHERE sale_id = ?')
+      .bind(id)
+      .all<Record<string, unknown>>(),
+    c.env.DB
+      .prepare('SELECT * FROM charge WHERE sale_id = ?')
+      .bind(id)
+      .all<Record<string, unknown>>(),
+    c.env.DB
+      .prepare('SELECT * FROM txn WHERE sale_id = ?')
+      .bind(id)
+      .all<Record<string, unknown>>(),
+  ]);
 
-  await c.env.DB.batch(stmts);
+  const qtyByProduct = new Map<number, number>();
+  let totalQty = 0;
+  for (const it of saleItemsRes.results) {
+    const qty = Number(it.qty) || 0;
+    totalQty += qty;
+    qtyByProduct.set(it.product_id, (qtyByProduct.get(it.product_id) ?? 0) + qty);
+  }
+
+  const stockRestoreUpdates = Array.from(qtyByProduct.entries()).map(([productId, qty]) =>
+    c.env.DB.prepare('UPDATE product SET stock_qty = stock_qty + ? WHERE id = ?').bind(qty, productId),
+  );
+
+  const stockEffects = Array.from(qtyByProduct.entries()).map(([productId, qty]) => ({
+    product_id: productId,
+    delta: -qty,
+  }));
+
+  const payload = buildTrashPayload(
+    {
+      sale: [existing],
+      sale_item: saleItemsRes.results,
+      stock_move: stockMovesRes.results,
+      charge: chargesRes.results,
+      txn: txnsRes.results,
+    },
+    stockEffects.length > 0 ? { stock: stockEffects } : undefined,
+  );
+
+  const label = `Sale ৳${fmtTrashAmount(existing.total)} (${totalQty} ${totalQty === 1 ? 'item' : 'items'}, ${existing.date})`;
+
+  await c.env.DB.batch([
+    ...stockRestoreUpdates,
+    trashStatement(c.env.DB, { kind: 'sale', label, payload }),
+    c.env.DB.prepare('DELETE FROM sale WHERE id = ?').bind(id),
+  ]);
   return c.json({ ok: true });
 });
 

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { newId } from '../../shared/ids';
 import type { AppEnv } from '../env';
 import { clientIdSchema, err, parse } from '../lib/http';
+import { buildTrashPayload, trashStatement } from '../lib/trash';
 
 const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
 const DOC_MIME_TO_EXT: Record<string, string> = {
@@ -151,9 +152,7 @@ r.put('/documents/:id/file', async (c) => {
     .bind(key, contentType, buf.byteLength, id)
     .run();
 
-  if (existing.file_key && existing.file_key !== key) {
-    await c.env.PHOTOS.delete(existing.file_key);
-  }
+  // Data-safety rule: R2 objects are never deleted; a replaced file stays in the bucket.
 
   const document = await getDocumentById(c.env.DB, id);
   return c.json({ document });
@@ -162,17 +161,28 @@ r.put('/documents/:id/file', async (c) => {
 r.delete('/documents/:id', async (c) => {
   const id = parse(idParamSchema, c.req.param('id'));
   const existing = await c.env.DB
-    .prepare('SELECT id, file_key FROM student_document WHERE id = ?')
+    .prepare('SELECT * FROM student_document WHERE id = ?')
     .bind(id)
-    .first<{ id: number; file_key: string | null }>();
+    .first<Record<string, unknown> & { id: number; student_id: number; label: string | null }>();
   if (!existing) {
     return err(c, 404, 'not_found');
   }
 
-  await c.env.DB.prepare('DELETE FROM student_document WHERE id = ?').bind(id).run();
-  if (existing.file_key) {
-    await c.env.PHOTOS.delete(existing.file_key);
-  }
+  const student = await c.env.DB
+    .prepare('SELECT name FROM student WHERE id = ?')
+    .bind(existing.student_id)
+    .first<{ name: string }>();
+
+  const label = `Document${existing.label ? ` (${existing.label})` : ''}${student ? ` - ${student.name}` : ''}`;
+
+  await c.env.DB.batch([
+    trashStatement(c.env.DB, {
+      kind: 'document',
+      label,
+      payload: buildTrashPayload({ student_document: [existing] }),
+    }),
+    c.env.DB.prepare('DELETE FROM student_document WHERE id = ?').bind(id),
+  ]);
   return c.json({ ok: true });
 });
 
