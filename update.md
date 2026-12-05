@@ -64,11 +64,11 @@ Worker: Hono /api (requireJsonForMutations → requireAuth [→ requireOwner]) �
 ## 8. Config & secrets
 - Bindings `DB`, `PHOTOS` (R2: `students/`, `documents/`, `products/`, `backups/`, `app/`), `ASSETS`. No runtime secrets.
 - GitHub Actions secrets (repo is **public**): `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Release key only in `keys/`; **user must back it up**.
-- Gitignored: `keys/`, `*.p12`, `*.jks`, `.admin-seed.sql`, `.dev.vars*`, `.env*`, `.wrangler/`, `.playwright-mcp/`.
+- Gitignored: `keys/`, `*.p12`, `*.jks`, `.admin-seed.sql`, `.dev.vars*`, `.env*` (incl. `.env.credentials`), `.wrangler/`, `.playwright-mcp/`.
 
 ## 9. Current state (2026-12-05)
 - **Branch `feature/docs-receipts-shop` (not merged, NOT deployed):** documents, receipts, shop + product pages + delivery charges, orders, owner tools, Recycle bin, backups. All checks green. Playwright-verified locally: product page → Buy now → checkout (Inside Dhaka ৳80, total correct) → admin Complete (sale + ৳80 delivery income); owner login, user list, Back up now; delete payment → Recycle bin → restore. Unverified: Web Share on a real phone; offline document upload in a browser (sync-engine test covers it).
-- Local D1 test logins: `e2e` (admin), `owner` (owner); plus test data.
+- Local D1 test logins (`e2e` admin, `owner` owner) are in the gitignored `.env.credentials` (local DB only; never commit).
 - **Deploying:** `db:migrate:remote` (0003 + 0004) → `deploy` → create the remote owner (`create-admin`, role owner, `--remote`). Web-only; the APK updates via the SW Reload prompt.
 - Production (`main`): https://shaolin-wudang.zarifpious.workers.dev, migrations 0001–0002, data empty, admin `admin`. APK v1.2.0 published; real-phone test pending.
 

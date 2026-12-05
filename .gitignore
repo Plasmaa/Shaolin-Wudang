@@ -28,6 +28,7 @@ dist-ssr
 .wrangler/
 .dev.vars*
 .env*
+.env.credentials
 .playwright-mcp/
 
 # Android signing key (never commit)
