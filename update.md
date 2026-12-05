@@ -67,7 +67,7 @@ Worker: Hono /api (requireJsonForMutations → requireAuth [→ requireOwner]) �
 - Gitignored: `keys/`, `*.p12`, `*.jks`, `.admin-seed.sql`, `.dev.vars*`, `.env*` (incl. `.env.credentials`), `.wrangler/`, `.playwright-mcp/`.
 
 ## 9. Current state (2026-12-05)
-- **DEPLOYED 2026-12-05** from branch `feature/docs-receipts-shop` (Version `cdc376d2`): migrations 0003 + 0004 applied remotely; crons `0 0 1 * *` + `0 21 * * *` active. **Branch not yet merged into `main` / not pushed** — merge it so `main` matches production.
+- **DEPLOYED 2026-12-05** (Worker version `cdc376d2`): migrations 0003 + 0004 applied remotely; crons `0 0 1 * *` + `0 21 * * *` active. `feature/docs-receipts-shop` fast-forwarded into `main` and pushed; `main` = production.
 - Pre-deploy remote snapshot: `local-backups/pre-deploy-2026-12-05.sql` (gitignored). Row counts identical before/after migration (13 students, 11 txns, 25 charges, 26 attendance, 1 product). First R2 backup `backups/2026-12-05.json.gz` (144 rows).
 - Live accounts: `admin` (sir, password known only to him/user) and `owner` (created at deploy; password in gitignored `.env.credentials`). Local test logins are in the same file.
 - Verified live: all public/admin/owner pages 200; shop config 80/140; owner sees all data; backup + trash endpoints work; no horizontal overflow at 320–1920 px (147 local page/size combos + live public pages).
