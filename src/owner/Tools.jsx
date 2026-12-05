@@ -173,10 +173,17 @@ export default function Tools({ user, onSignedOut }) {
             Signed in as <span className="text-white font-medium">{user.username}</span>
           </p>
         </div>
-        <button type="button" onClick={logout} className={btnCls}>
-          <i className="fa-solid fa-right-from-bracket text-shaolin-gold" />
-          Logout
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {/* Same session cookie: the owner sees the full admin panel (all of sir's data). */}
+          <a href="/admin" className={btnCls}>
+            <i className="fa-solid fa-table-columns text-shaolin-gold" />
+            Open admin panel
+          </a>
+          <button type="button" onClick={logout} className={btnCls}>
+            <i className="fa-solid fa-right-from-bracket text-shaolin-gold" />
+            Logout
+          </button>
+        </div>
       </header>
 
       <Alert tone="ok">{notice}</Alert>
