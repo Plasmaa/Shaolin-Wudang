@@ -1,7 +1,7 @@
 # Admin API contract
 
-Base: `/api`. All bodies and responses are JSON unless noted. Every route except `POST /api/auth/login`, `GET /api/app/latest`, and `GET /api/app/download` requires the `sid` session cookie (401 `{error:"unauthorized"}` otherwise).
-Mutating requests (POST/PUT/DELETE) must send `Content-Type: application/json`, except the photo upload (`image/*`). Others get 415.
+Base: `/api`. All bodies and responses are JSON unless noted. Every route except `POST /api/auth/login`, `GET|HEAD /api/app/latest`, `GET|HEAD /api/app/download`, `GET|HEAD /api/shop/products`, `GET|HEAD /api/shop/image/*` and `POST /api/shop/orders` requires the `sid` session cookie (401 `{error:"unauthorized"}` otherwise).
+Mutating requests (POST/PUT/DELETE) must send `Content-Type: application/json`, except the raw uploads: `PUT /students/:id/photo` and `PUT /products/:id/image` (`image/*`) and `PUT /documents/:id/file` (`image/*` or `application/pdf`). Others get 415 `unsupported_media_type`.
 
 Errors: `{ "error": "<code>", "details"?: any }` with 400 (validation), 401, 404, 409 (conflict), 415, 429.
 Lists: `{ "items": [...] }` (+ extra keys where stated).
@@ -19,9 +19,12 @@ Belt    = { id, name_en, name_bn, color_hex, sort_order, grading_fee, student_co
 Party   = { id, kind: 'student'|'customer'|'other', student_id, name, phone, balance, last_activity: date|null }
 Txn     = { id, date, direction: 'in'|'out', amount, category, method: 'cash'|'bkash'|'nagad'|'bank', party_id, party_name, sale_id, note }
 Charge  = { id, party_id, date, amount, category: 'tuition'|'admission'|'grading'|'product'|'other', month, sale_id, waived: boolean, note }
-Product = { id, name_en, name_bn, cost_price, sell_price, stock_qty, low_stock_at, active: boolean, low_stock: boolean }
+Product = { id, name_en, name_bn, description: string|null, in_shop: boolean, image_url: string|null, cost_price, sell_price, stock_qty, low_stock_at, active: boolean, low_stock: boolean }
+Document = { id, student_id, label: string|null, mime: string|null, size: int|null, created_at, file_url: string|null }
+OrderItem = { id, product_id, name, qty, unit_price }   // name/unit_price are snapshots at order time
+Order = { id, status: 'new'|'confirmed'|'completed'|'cancelled', customer_name, phone, fulfillment: 'delivery'|'pickup', address: string|null, note: string|null, total, sale_id: int|null, created_at, items: OrderItem[] }
 ```
-`photo_url` is `/api/photos/<key>` or null.
+`photo_url` is `/api/photos/<key>` or null. `Product.image_url` is `/api/shop/image/<key>` or null. `Document.file_url` is `/api/documents/file/<key>` or null (null until the file upload lands).
 
 ## Auth (foundation)
 - `POST /auth/login` `{username, password}` → `{user:{id,username}}` + cookie. 401 `invalid_credentials`. 429 `too_many_attempts` (5 failures / 15 min / IP).
@@ -55,7 +58,8 @@ Product = { id, name_en, name_bn, cost_price, sell_price, stock_qty, low_stock_a
 - `GET /txns?from=&to=&direction=&category=&method=&party_id=` → `{items: Txn[] (date desc, id desc), totals: {in, out, net}, opening_balance}` (opening = net of all txns before `from`, 0 if no from).
 - `POST /txns` `{date, direction, amount, category, method, party_id?, note?, id?}` → `{txn}`; `PUT /txns/:id`; `DELETE /txns/:id` (409 `linked_to_sale`).
 - `GET /products?active=1|0|all(default 1)` → `{items: Product[]}`
-- `POST /products` `{name_en, name_bn?, cost_price, sell_price, stock_qty?, low_stock_at?, id?}`; `PUT /products/:id`; `DELETE /products/:id` (sets active=0 if it has moves, else deletes) → `{ok}`
+- `POST /products` `{name_en, name_bn?, description?: string|null (≤1000), in_shop?: boolean (default false), cost_price, sell_price, stock_qty?, low_stock_at?, id?}` → `{product}` (no image; use the image route); `PUT /products/:id` (same fields except id/stock_qty, plus `active`) → `{product}`; `DELETE /products/:id` (sets active=0 if it has moves or sales, else deletes the row and its R2 image) → `{ok}`. Empty `name_bn`/`description` are stored as null.
+- `PUT /products/:id/image` body = raw image bytes, `Content-Type: image/webp|jpeg|png`, ≤ 2 MB → `{product}` with the new `image_url`. Replaces and deletes the old R2 object (`products/<id>-<uuid>.<ext>`). 404 `not_found`, 415 `unsupported_media_type`, 400 `validation` (empty body), 400 `file_too_large`. Network-only (see `docs/sync.md`).
 - `POST /products/:id/stock` `{date, qty, reason: 'purchase'|'adjust', unit_cost?, method?, note?, txn_id?}` → `{product}`. purchase: qty>0, posts txn out category `stock_purchase` amount qty*unit_cost (if >0) and updates cost_price. adjust: qty may be negative, no money.
 - `GET /products/:id/moves` → `{items: [{id,date,qty_delta,reason,unit_cost,sale_id,note}]}`
 - `GET /sales?from=&to=` → `{items: [{id, date, party_id, party_name, total, paid, note, items: [{product_id, name_en, name_bn, qty, unit_price}]}]}`
@@ -75,8 +79,31 @@ All analytics take `from`, `to` (dates; default: first day of 11 months ago → 
 - `GET /analytics/finance?from&to` → `{monthly: [{month, income, expense, profit}], income_by_category: [{category, amount}], expense_by_category: [{category, amount}], by_method: [{method, in, out}], top_debtors: [{party_id, name, balance}] (top 10)}`. income = txn in; expense = txn out excluding category `given`.
 - `GET /analytics/products?from&to` → `{items: [{product_id, name_en, name_bn, qty, revenue, cost, margin}]}`
 - `GET /export/:table` table ∈ students|attendance|charges|txns|products|sales → `text/csv; charset=utf-8` with BOM, `Content-Disposition: attachment`.
-- `GET /settings` → `{settings: {key: value}}`; `PUT /settings` `{key: value, ...}` (only known keys) → `{settings}`
+- `GET /settings` → `{settings: {key: value}}`; `PUT /settings` `{key: value, ...}` (only known keys) → `{settings}`. Receipt header keys: `school_name`, `school_address` (≤ 200 chars), `school_phone` (≤ 40 chars); both new keys default to `''` (migration 0003).
 - `GET /categories` → `{items: [{id, direction, key, name_en, name_bn, system}]}`; `POST /categories` `{direction, key, name_en, name_bn, id?}`; `PUT /categories/:id` `{name_en?, name_bn?}`; `DELETE /categories/:id` (409 `system` or `in_use`).
+
+## Student documents (NID, birth certificate, ...)
+Files live in R2 under `documents/<student_id>-<uuid>.<ext>`. A document row is created first (JSON, offline-capable), then its file is uploaded with a raw PUT.
+- `GET /students/:id/documents` → `{items: Document[]}` newest first (id desc). 404 `not_found` (no such student).
+- `POST /students/:id/documents` `{label?: string|null (≤60, blank → null), id?}` → `201 {document}` (`file_url` null). Idempotent on `id`: existing row → `200 {document}`. 404 `not_found`.
+- `PUT /documents/:id/file` body = raw bytes, `Content-Type: image/jpeg|png|webp` or `application/pdf`, ≤ 5 MB → `{document}` with `mime`, `size`, `file_url`. Replaces and deletes the old R2 object. 404 `not_found`, 415 `unsupported_media_type`, 400 `validation` (empty body), 400 `file_too_large`. Network-only.
+- `DELETE /documents/:id` → `{ok}` (also deletes the R2 object); 404 `not_found`.
+- `GET /documents/file/:key{.+}` → file bytes (`Content-Type` from R2, `Content-Disposition: inline`, `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`). Auth required. 404 `not_found` if the key doesn't start with `documents/` or the object is missing. Network-only.
+
+## Shop (public, no auth)
+Exempt from `requireAuth` in `worker/index.ts`. Shows products with `active = 1 AND in_shop = 1`. Prices and stock always come from the DB, never from the request.
+- `GET /shop/products` → `{items: [{id, name_en, name_bn, description, sell_price, in_stock: boolean, image_url}]}` sorted by name; `Cache-Control: public, max-age=60`. `in_stock` = stock_qty > 0 (exact stock is not exposed).
+- `GET|HEAD /shop/image/:key{.+}` → image bytes (`Cache-Control: public, max-age=86400`, `nosniff`); HEAD returns headers only. 404 `not_found` if the key doesn't start with `products/`, contains `..`, or is missing.
+- `POST /shop/orders` `{customer_name (1-80), phone, fulfillment: 'delivery'|'pickup', address?, note?: ≤300, items: [{product_id, qty: 1-20}] (1-20 lines), website?}` → `201 {order: {id, total}}`.
+  - `phone`: Bangladeshi mobile `01[3-9]xxxxxxxx`, optional `+88`/`88` prefix, spaces and dashes stripped; stored normalized to the 11-digit form.
+  - `address` is required (≤ 300) when `fulfillment = 'delivery'`; stored null for pickup.
+  - `website` is a honeypot: if non-blank, nothing is stored and the response is a fake `201 {order: {id: 0, total: 0}}`.
+  - Duplicate `product_id` lines are merged. `total` = Σ qty × DB `sell_price`. Order starts `status: 'new'`, `sale_id: null`; no stock is deducted until the admin records a sale.
+  - 400 `validation` (bad body/phone/address). 429 `too_many_orders`: ≥ 5 orders per IP (`CF-Connecting-IP`) in the last hour, tracked in `order_attempt` (old rows pruned opportunistically). 409 `unavailable` `{details: {product_ids: number[]}}` if any product is missing, inactive, not `in_shop`, or merged qty > stock.
+
+## Orders (admin)
+- `GET /orders?status=new|confirmed|completed|cancelled|all(default all)` → `{items: Order[], counts: {new, confirmed, completed, cancelled}}` newest first (created_at desc, id desc). `counts` covers all orders regardless of the filter. 400 `validation` for an unknown status.
+- `PUT /orders/:id` `{status, sale_id?: int|null}` → `{order: Order}`. `sale_id` (link to the recorded sale) is only allowed with `status: 'completed'` (else 400 `validation`); omitted on completed keeps the existing one; any other status clears it to null. Items and totals are never edited. 404 `order_not_found` (also for a non-numeric id).
 
 ## App updates (public)
 - `GET /app/latest` → reads R2 `app/latest.json`; returns `{versionCode, versionName, size, url: '/api/app/download'}` with `Cache-Control: no-cache`, or 404 `not_found` if missing.

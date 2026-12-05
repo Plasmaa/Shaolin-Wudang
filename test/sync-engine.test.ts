@@ -59,6 +59,7 @@ function createTestSync({
   });
   const calls: Array<{ method: string; url: string }> = [];
   const uploadedPhotos: number[] = [];
+  const uploadedFiles: string[] = [];
   let pullCount = 0;
   let status: Record<string, unknown> = {
     online: true,
@@ -98,6 +99,9 @@ function createTestSync({
     onPhotoUploaded: (studentId: number) => {
       uploadedPhotos.push(studentId);
     },
+    onFileUploaded: (path: string) => {
+      uploadedFiles.push(path);
+    },
   });
 
   return {
@@ -105,6 +109,7 @@ function createTestSync({
     engine,
     calls,
     uploadedPhotos,
+    uploadedFiles,
     getStatus: () => status,
     getPullCount: () => pullCount,
   };
@@ -632,6 +637,46 @@ describe('sync engine (docs/sync.md §5)', () => {
     expect(uploadedPhotos).toEqual([stuId]);
     const localStu = await db.student.get(stuId);
     expect(localStu?.photo_key).toMatch(new RegExp(`^students/${stuId}-.*\\.png$`));
+  });
+
+  it('uploads queued files, drops 4xx rejects, keeps 5xx failures for retry', async () => {
+    const stuId = newId();
+    await serverApi('POST', '/students', {
+      id: stuId,
+      party_id: newId(),
+      sn: 3,
+      name: 'Doc Student',
+      admission_date: '2026-06-01',
+    });
+    const docId = newId();
+    const retryDocId = newId();
+    await serverApi('POST', `/students/${stuId}/documents`, { id: docId, label: 'nid' });
+    await serverApi('POST', `/students/${stuId}/documents`, { id: retryDocId, label: 'other' });
+
+    const okPath = `/api/documents/${docId}/file`;
+    const missingPath = `/api/documents/${newId()}/file`;
+    const retryPath = `/api/documents/${retryDocId}/file`;
+    const { db, engine, uploadedFiles } = createTestSync({
+      fetchOverride: async (url, _init, realFetch) =>
+        url === retryPath ? new Response('{}', { status: 503 }) : realFetch(),
+    });
+    await engine.syncNow();
+
+    const pdf = new Blob([new TextEncoder().encode('%PDF-1.4 test')], { type: 'application/pdf' });
+    const at = Date.now();
+    await db.fileQueue.bulkPut([
+      { path: okPath, blob: pdf, type: 'application/pdf', at },
+      { path: missingPath, blob: pdf, type: 'application/pdf', at: at + 1 },
+      { path: retryPath, blob: pdf, type: 'application/pdf', at: at + 2 },
+    ]);
+
+    await engine.syncNow();
+
+    expect((await db.fileQueue.toArray()).map((e) => e.path)).toEqual([retryPath]);
+    expect(uploadedFiles.sort()).toEqual([missingPath, okPath].sort());
+    const localDoc = await db.student_document.get(docId);
+    expect(localDoc?.file_key).toMatch(new RegExp(`^documents/${stuId}-.*\.pdf$`));
+    expect(localDoc?.mime).toBe('application/pdf');
   });
 
   it('uses single-flight lock and rerun flag when syncNow is called during an active run', async () => {

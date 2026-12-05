@@ -32,6 +32,7 @@ The admin panel is **local-first**. Pages call `src/admin/api.js` exactly as bef
 | `student`, `party`, `belt`, `belt_promotion`, `fee_pause`, `charge`, `txn`, `category`, `product`, `stock_move`, `sale`, `sale_item` | `id` |
 | `attendance` | `student_id || '|' || date` |
 | `setting` | `key` |
+| `student_document`, `shop_order`, `shop_order_item` | `id` |
 
 - Never synced: `admin_user`, `session`, `login_attempt`, `change_log`.
 - `GET /api/sync/pull?since=<seq>` (auth required) returns:
@@ -50,12 +51,14 @@ The admin panel is **local-first**. Pages call `src/admin/api.js` exactly as bef
   - Change-log rows older than 90 days are pruned opportunistically.
 
 ## 3. Client storage (`src/admin/offline/db.js`, Dexie)
-- One store per synced table with the **same name and columns**. Primary keys: `id`, `[student_id+date]` for `attendance`, `key` for `setting`.
+- One store per synced table with the **same name and columns** (including `student_document`, `shop_order`, `shop_order_item`). Primary keys: `id`, `[student_id+date]` for `attendance`, `key` for `setting`.
+- **Dexie versions:** `version(1)` is the original schema (frozen). `version(2)` adds the three tables above and `fileQueue`; its `upgrade` writes `meta.needsFullPull = true`. Existing replicas only hold an incremental cursor and would never receive rows that predate the upgrade (new tables, new `product` columns `description`/`in_shop`/`image_key`), so the next sync pulls with `since=0` (full snapshot) once, then deletes the flag. `redownloadAll()` sets the same flag.
 - Each row may carry `_op` (the `opId` of the pending local op that **created** it). Rows coming from the server never have `_op`.
 - `outbox`: `++seq, opId, method, path, body (JSON), status ('pending'|'failed'), error, createdAt`
-- `meta`: `key` → value. Keys: `cursor`, `lastSync`, `user`.
+- `meta`: `key` → value. Keys: `cursor`, `lastSync`, `user`, `needsFullPull`.
 - `httpCache`: `path` → `{ data, at }`. Last network GET responses for non-local routes (analytics).
 - `photoQueue`: `studentId` → `{ blob, type, at }`.
+- `fileQueue`: `path` → `{ path, blob, type, at }`. Raw files waiting to be `PUT` to `path` (full URL path, e.g. `/api/documents/<id>/file`, `/api/products/<id>/image`). Keyed by path, so a newer file for the same path replaces the queued one. Written by `queueUpload(path, blob)` in `src/admin/api.js` (returns `{preview_url}`, schedules a sync); read in the UI with `useQueuedFile(uploadPath, fallbackUrl)` → `{url, pending, type}` (`src/admin/offline/photos.js`).
 
 ## 4. Local handlers (`src/admin/offline/handlers/*.js`)
 ```js
@@ -84,7 +87,10 @@ async function handler({ params, query, body, db, ctx }) -> responseJson
   4. Call `ctx.enqueue(method, path, bodyWithIds)` with the **server path and full body**.
   5. Return the same response the server would.
 - **Read handlers** compute from the replica using `shared/ledger.ts` (`allocateFifo`) and `shared/dates.ts`. `photo_url` is `/api/photos/<photo_key>` or null.
-- **Not local**, so they use the network, with GET responses cached in `httpCache` and served from it offline: `/auth/*`, `/analytics/*`, `/export/*`, `PUT /students/:id/photo` (see photos).
+- **Not local**, so they use the network, with GET responses cached in `httpCache` and served from it offline: `/auth/*`, `/analytics/*`, `/export/*`, `PUT /students/:id/photo` (see photos), plus the routes below. Anything with no registered handler is network-only.
+  - **Network-only (new):** `PUT /documents/:id/file` and `GET /documents/file/:key` (files go through `fileQueue` / are read by the browser directly), `PUT /products/:id/image` (via `fileQueue`), and **all `/shop/*` routes** (`GET /shop/products`, `GET|HEAD /shop/image/:key`, `POST /shop/orders`; public, used by the storefront, never by the admin replica).
+  - **Local (new):** `GET|POST /students/:id/documents`, `DELETE /documents/:id` (`handlers/documents.js`), `GET /orders`, `PUT /orders/:id` (`handlers/orders.js`), and the product create/update handlers accept `description`/`in_shop`. Shop orders are created by the public shop on the server and reach the replica through pull; the admin only updates their status.
+  - A document is created in two steps while offline: `POST /students/:id/documents` is an ordinary outbox op (row with `file_key: null`), and the bytes go into `fileQueue` for `PUT /api/documents/<id>/file`. The outbox drains first, so the row exists on the server before its file arrives.
   - `/settings` and `/categories` **are** local, like everything else. `POST /auth/password` while offline throws `ApiError(503, 'offline')`.
 
 ## 5. Sync engine (`src/admin/offline/sync.js`)
@@ -98,14 +104,20 @@ async function handler({ params, query, body, db, ctx }) -> responseJson
    - Benign replay codes count as success: `404` on DELETE, `409 already_paused`, `409 duplicate_tuition_month`, `409 sn_taken` only when the student `id` already exists server-side (the server returns 200 for an idempotent replay instead; this is a safety net).
    - Any other `4xx`/`5xx`: set `status='failed'`, store `error = {status, code}`, and continue with the next op.
 2. **Photo uploads:** push each `photoQueue` entry with `PUT /students/:id/photo`, then delete the entry.
+2b. **File uploads (`pushFiles`):** runs after the outbox push and the photo push, oldest `at` first. `PUT` each `fileQueue` blob to `entry.path` with `Content-Type` = `entry.type`.
+   - `2xx`: delete the entry.
+   - `4xx` other than `401` (bad type, too large, row deleted): can never succeed, so the entry is **dropped** with a `console.warn('Dropping queued upload', path, status)`.
+   - `5xx` or network failure: keep the entry for the next run (network failure stops the run).
+   - `401`: stop and set `status.authRequired = true`.
+   - `onFileUploaded(path)` listeners fire **only after the pull step** (in a `finally`, also on early stop), so the UI never sees a queued file vanish before the row's new `file_url`/`image_url` has arrived.
 3. **Pull,** only if no `pending` ops remain:
-   - `GET /api/sync/pull?since=cursor`.
+   - `GET /api/sync/pull?since=cursor` (`since=0` while `meta.needsFullPull` is set; cleared after a successful apply).
    - If `full`, clear all synced stores first.
    - Upsert rows, apply deletes, then **delete every row that still has `_op`**: leftovers of confirmed ops whose server rows have different IDs or were rejected.
    - Store `cursor` and `lastSync`.
 4. Update `status`.
 
-**Failed ops:** shown on `/admin/sync`.
+**Failed ops:** shown on `/admin/sync`. Dropped file uploads are not listed there (console warning only).
 - **Retry** sets the op back to pending and runs sync.
 - **Discard** deletes the op and runs a **full re-download** (`cursor = 0`) to drop its local effects.
 

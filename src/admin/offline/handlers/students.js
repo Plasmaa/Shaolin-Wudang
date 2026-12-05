@@ -405,6 +405,7 @@ async function deleteStudent({ params, db, ctx }) {
       db.sale,
       db.belt_promotion,
       db.fee_pause,
+      db.student_document,
       db.outbox,
     ],
     async () => {
@@ -435,6 +436,7 @@ async function deleteStudent({ params, db, ctx }) {
         db.party.where('student_id').equals(id).delete(),
         db.belt_promotion.where('student_id').equals(id).delete(),
         db.fee_pause.where('student_id').equals(id).delete(),
+        db.student_document.where('student_id').equals(id).delete(),
       ]);
 
       await ctx.enqueue('DELETE', `/students/${id}`, null);

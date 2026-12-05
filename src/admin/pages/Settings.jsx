@@ -73,6 +73,8 @@ export default function Settings() {
 
   const schoolValues = schoolDraft ?? {
     school_name: serverSettings.school_name ?? '',
+    school_address: serverSettings.school_address ?? '',
+    school_phone: serverSettings.school_phone ?? '',
     default_monthly_fee: serverSettings.default_monthly_fee ?? '0',
     admission_fee: serverSettings.admission_fee ?? '0',
     whatsapp_country_code: serverSettings.whatsapp_country_code ?? '880',
@@ -108,6 +110,8 @@ export default function Settings() {
     const cleanCode = String(schoolValues.whatsapp_country_code || '880').replace(/\D/g, '') || '880';
     saveSchoolMutation.mutate({
       school_name: String(schoolValues.school_name || '').trim(),
+      school_address: String(schoolValues.school_address || '').trim(),
+      school_phone: String(schoolValues.school_phone || '').trim(),
       default_monthly_fee: cleanMonthly,
       admission_fee: cleanAdmission,
       whatsapp_country_code: cleanCode,
@@ -373,6 +377,23 @@ export default function Settings() {
                   required
                   value={schoolValues.school_name}
                   onChange={(e) => handleSchoolChange('school_name', e.target.value)}
+                />
+              </Field>
+              <Field label={t('receipt.schoolAddress')} className="sm:col-span-2">
+                <Input
+                  maxLength={200}
+                  placeholder={t('receipt.schoolAddressPlaceholder')}
+                  value={schoolValues.school_address}
+                  onChange={(e) => handleSchoolChange('school_address', e.target.value)}
+                />
+              </Field>
+              <Field label={t('receipt.schoolPhone')}>
+                <Input
+                  type="tel"
+                  maxLength={40}
+                  placeholder={t('receipt.schoolPhonePlaceholder')}
+                  value={schoolValues.school_phone}
+                  onChange={(e) => handleSchoolChange('school_phone', e.target.value)}
                 />
               </Field>
               <Field label={t('settings.school.defaultMonthlyFee')}>

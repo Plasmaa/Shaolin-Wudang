@@ -512,9 +512,18 @@ r.delete('/students/:id', async (c) => {
     return err(c, 409, 'has_records');
   }
 
+  const docRows = await db
+    .prepare('SELECT file_key FROM student_document WHERE student_id = ? AND file_key IS NOT NULL')
+    .bind(id)
+    .all<{ file_key: string }>();
+
   await db.prepare('DELETE FROM student WHERE id = ?').bind(id).run();
   if (existing.photo_key) {
     await c.env.PHOTOS.delete(existing.photo_key);
+  }
+  const docKeys = docRows.results.map((d) => d.file_key).filter(Boolean);
+  if (docKeys.length > 0) {
+    await c.env.PHOTOS.delete(docKeys);
   }
   return c.json({ ok: true });
 });

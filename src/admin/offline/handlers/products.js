@@ -11,6 +11,8 @@ const createProductSchema = z.object({
   id: clientIdSchema.optional(),
   name_en: z.string().trim().min(1),
   name_bn: z.string().trim().nullable().optional(),
+  description: z.string().trim().max(1000).nullable().optional(),
+  in_shop: z.boolean().default(false),
   cost_price: z.number().int().nonnegative(),
   sell_price: z.number().int().nonnegative(),
   stock_qty: z.number().int().nonnegative().default(0),
@@ -20,6 +22,8 @@ const createProductSchema = z.object({
 const updateProductSchema = z.object({
   name_en: z.string().trim().min(1).optional(),
   name_bn: z.string().trim().nullable().optional(),
+  description: z.string().trim().max(1000).nullable().optional(),
+  in_shop: z.boolean().optional(),
   cost_price: z.number().int().nonnegative().optional(),
   sell_price: z.number().int().nonnegative().optional(),
   low_stock_at: z.number().int().nonnegative().optional(),
@@ -89,6 +93,9 @@ function toProduct(row) {
     id: row.id,
     name_en: row.name_en,
     name_bn: row.name_bn ?? null,
+    description: row.description ?? null,
+    in_shop: Boolean(row.in_shop),
+    image_url: row.image_key ? `/api/shop/image/${row.image_key}` : null,
     cost_price: row.cost_price,
     sell_price: row.sell_price,
     stock_qty: row.stock_qty,
@@ -189,6 +196,9 @@ async function createProduct({ body: rawBody, db, ctx }) {
       id,
       name_en: body.name_en,
       name_bn: normalizeNullable(body.name_bn),
+      description: normalizeNullable(body.description),
+      image_key: null,
+      in_shop: body.in_shop ? 1 : 0,
       cost_price: body.cost_price,
       sell_price: body.sell_price,
       stock_qty: body.stock_qty,
@@ -215,7 +225,12 @@ async function updateProduct({ params, body: rawBody, db, ctx }) {
     const updated = {
       ...existing,
       name_en: body.name_en ?? existing.name_en,
-      name_bn: body.name_bn !== undefined ? normalizeNullable(body.name_bn) : existing.name_bn,
+      name_bn: body.name_bn !== undefined ? normalizeNullable(body.name_bn) : (existing.name_bn ?? null),
+      description:
+        body.description !== undefined
+          ? normalizeNullable(body.description)
+          : (existing.description ?? null),
+      in_shop: body.in_shop !== undefined ? (body.in_shop ? 1 : 0) : (existing.in_shop ?? 0),
       cost_price: body.cost_price ?? existing.cost_price,
       sell_price: body.sell_price ?? existing.sell_price,
       low_stock_at: body.low_stock_at ?? existing.low_stock_at,

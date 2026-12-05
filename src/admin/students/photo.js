@@ -2,7 +2,7 @@
  * Resize an image File client-side so its longest side is at most maxSide px,
  * encoding to WebP (with JPEG fallback if WebP encoding is unavailable).
  */
-export async function resizeImageToBlob(file, maxSide = 400) {
+export async function resizeImageToBlob(file, maxSide = 400, quality = 0.85) {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise((resolve, reject) => {
@@ -30,9 +30,9 @@ export async function resizeImageToBlob(file, maxSide = 400) {
     const toBlob = (type, quality) =>
       new Promise((resolve) => canvas.toBlob(resolve, type, quality));
 
-    let blob = await toBlob('image/webp', 0.85);
+    let blob = await toBlob('image/webp', quality);
     if (!blob || blob.type !== 'image/webp') {
-      blob = await toBlob('image/jpeg', 0.85);
+      blob = await toBlob('image/jpeg', quality);
     }
     if (!blob) throw new Error('encode_failed');
 

@@ -1,5 +1,51 @@
 // Strings under the top-level `documents` key (and `orders` for shop.js). en + real Bangla.
 export default {
-  en: {},
-  bn: {},
+  en: {
+    documents: {
+      title: 'Documents (NID / Birth certificate)',
+      typeLabel: 'Document type',
+      types: {
+        nid: 'NID',
+        birth_certificate: 'Birth certificate',
+        other: 'Other',
+      },
+      takePhoto: 'Camera',
+      chooseFile: 'Choose file',
+      hint: 'Image or PDF, up to 5 MB',
+      empty: 'No documents uploaded yet.',
+      pendingUpload: 'Pending upload',
+      uploadFailed: 'Upload failed',
+      processing: 'Processing file...',
+      view: 'View',
+      deleteTitle: 'Delete document?',
+      deleteMessage: 'Are you sure you want to delete this document? This cannot be undone.',
+      fileTooLarge: 'File is too large. Maximum size is 5 MB.',
+      unsupportedType: 'Unsupported file type. Please choose an image or PDF.',
+      uploadError: 'Could not process or upload document.',
+    },
+  },
+  bn: {
+    documents: {
+      title: 'কাগজপত্র (এনআইডি / জন্ম নিবন্ধন)',
+      typeLabel: 'কাগজপত্রের ধরন',
+      types: {
+        nid: 'এনআইডি',
+        birth_certificate: 'জন্ম নিবন্ধন',
+        other: 'অন্যান্য',
+      },
+      takePhoto: 'ক্যামেরা',
+      chooseFile: 'ফাইল বাছাই করুন',
+      hint: 'ছবি বা পিডিএফ, সর্বোচ্চ ৫ মেগাবাইট',
+      empty: 'এখনো কোনো কাগজপত্র আপলোড করা হয়নি।',
+      pendingUpload: 'আপলোড অপেক্ষমাণ',
+      uploadFailed: 'আপলোড ব্যর্থ হয়েছে',
+      processing: 'ফাইল প্রক্রিয়া হচ্ছে...',
+      view: 'দেখুন',
+      deleteTitle: 'কাগজপত্র মুছে ফেলবেন?',
+      deleteMessage: 'আপনি কি নিশ্চিত যে এই কাগজপত্রটি মুছে ফেলতে চান? এটি আর ফিরিয়ে আনা যাবে না।',
+      fileTooLarge: 'ফাইলের আকার অনেক বড়। সর্বোচ্চ সীমা ৫ মেগাবাইট।',
+      unsupportedType: 'অসমর্থিত ফাইল। অনুগ্রহ করে ছবি বা পিডিএফ নির্বাচন করুন।',
+      uploadError: 'কাগজপত্র প্রক্রিয়া বা আপলোড করা যায়নি।',
+    },
+  },
 };

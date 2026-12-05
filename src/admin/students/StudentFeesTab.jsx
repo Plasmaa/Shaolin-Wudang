@@ -17,6 +17,7 @@ import {
   Spinner,
 } from '../components/ui.jsx';
 import { currentMonthDhaka, todayDhaka } from '../students/dates.js';
+import ReceiptModal from '../components/ReceiptModal.jsx';
 
 const PAID_BADGE_TONE = {
   paid: 'green',
@@ -48,6 +49,7 @@ export default function StudentFeesTab({ student, pauses = [] }) {
   const [resumeError, setResumeError] = useState('');
 
   const [deletePauseTarget, setDeletePauseTarget] = useState(null);
+  const [receiptTxnId, setReceiptTxnId] = useState(null);
 
   const statementQuery = useQuery({
     queryKey: ['party', String(student.party_id), 'statement'],
@@ -67,9 +69,12 @@ export default function StudentFeesTab({ student, pauses = [] }) {
 
   const paymentMutation = useMutation({
     mutationFn: (payload) => post('/txns', payload),
-    onSuccess: () => {
+    onSuccess: (res) => {
       setPayOpen(false);
       invalidateFinance();
+      if (res?.txn?.id) {
+        setReceiptTxnId(res.txn.id);
+      }
     },
     onError: (err) => {
       setPayError(err?.message || t('common.error'));
@@ -333,22 +338,36 @@ export default function StudentFeesTab({ student, pauses = [] }) {
                     </div>
                   </div>
 
-                  <div className="text-right shrink-0">
-                    <div
-                      className={`text-sm font-semibold tabular-nums ${
-                        entry.waived
-                          ? 'text-gray-500 line-through'
-                          : isCredit
-                            ? 'text-emerald-400'
-                            : 'text-red-400'
-                      }`}
-                    >
-                      {isCredit ? '-' : '+'}
-                      {fmtMoney(entry.amount)}
-                    </div>
-                    <div className="text-[11px] text-gray-400 tabular-nums">
-                      {t('students.feesTab.runningBalance')}:{' '}
-                      <MoneyText amount={entry.running_balance} lang={lang} className="text-[11px]" />
+                  <div className="flex items-center gap-2 shrink-0">
+                    {entry.type === 'txn' && isCredit && (
+                      <Button
+                        variant="ghost"
+                        onClick={() => setReceiptTxnId(entry.id)}
+                        aria-label={t('receipt.viewReceipt')}
+                        title={t('receipt.viewReceipt')}
+                        className="px-2.5 min-w-11 text-shaolin-gold hover:text-yellow-300"
+                      >
+                        <i className="fa-solid fa-receipt" />
+                      </Button>
+                    )}
+
+                    <div className="text-right">
+                      <div
+                        className={`text-sm font-semibold tabular-nums ${
+                          entry.waived
+                            ? 'text-gray-500 line-through'
+                            : isCredit
+                              ? 'text-emerald-400'
+                              : 'text-red-400'
+                        }`}
+                      >
+                        {isCredit ? '-' : '+'}
+                        {fmtMoney(entry.amount)}
+                      </div>
+                      <div className="text-[11px] text-gray-400 tabular-nums">
+                        {t('students.feesTab.runningBalance')}:{' '}
+                        <MoneyText amount={entry.running_balance} lang={lang} className="text-[11px]" />
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -487,6 +506,12 @@ export default function StudentFeesTab({ student, pauses = [] }) {
         confirmLabel={t('common.delete')}
         cancelLabel={t('common.cancel')}
         loading={deletePauseMutation.isPending}
+      />
+
+      <ReceiptModal
+        txnId={receiptTxnId}
+        partyId={student.party_id}
+        onClose={() => setReceiptTxnId(null)}
       />
     </div>
   );

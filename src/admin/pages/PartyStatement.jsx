@@ -30,6 +30,7 @@ import {
   useSettings,
 } from '../money/helpers.js';
 import { AlertError, QueryError, QueryLoading, Toast, useToast } from '../money/components.jsx';
+import ReceiptModal from '../components/ReceiptModal.jsx';
 
 function EditPartyModal({ open, onClose, party, onUpdated, onDeleted }) {
   const t = useT();
@@ -418,7 +419,7 @@ function YouGotModal({ open, onClose, party, categories, onSaved }) {
   );
 }
 
-function EditEntryModal({ open, onClose, entry, partyId, onSaved, onDeleted }) {
+function EditEntryModal({ open, onClose, entry, partyId, isStudent, onOpenReceipt, onSaved, onDeleted }) {
   const t = useT();
   const qc = useQueryClient();
   const isCharge = entry.type === 'charge';
@@ -510,6 +511,17 @@ function EditEntryModal({ open, onClose, entry, partyId, onSaved, onDeleted }) {
         }
       >
         <form id="edit-entry-form" onSubmit={handleSubmit} className="space-y-4">
+          {!isCharge && entry.effect === 'credit' && isStudent && (
+            <Button
+              variant="secondary"
+              onClick={() => onOpenReceipt?.(entry.id)}
+              className="w-full border-shaolin-gold/40 text-shaolin-gold"
+            >
+              <i className="fa-solid fa-receipt" />
+              {t('receipt.viewReceipt')}
+            </Button>
+          )}
+
           {entry.sale_id && (
             <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
               {t('statement.linkedToSaleHint')}
@@ -596,6 +608,7 @@ export default function PartyStatement() {
   const [gaveOpen, setGaveOpen] = useState(false);
   const [gotOpen, setGotOpen] = useState(false);
   const [selectedEntry, setSelectedEntry] = useState(null);
+  const [receiptTxnId, setReceiptTxnId] = useState(null);
 
   const statementQuery = useQuery({
     queryKey: ['party', String(partyId)],
@@ -886,10 +899,21 @@ export default function PartyStatement() {
           onClose={() => setSelectedEntry(null)}
           entry={selectedEntry}
           partyId={party.id}
+          isStudent={party.kind === 'student'}
+          onOpenReceipt={(entryId) => {
+            setSelectedEntry(null);
+            setReceiptTxnId(entryId);
+          }}
           onSaved={() => showToast(t('money.updated'))}
           onDeleted={() => showToast(t('money.deleted'))}
         />
       )}
+
+      <ReceiptModal
+        txnId={receiptTxnId}
+        partyId={party.id}
+        onClose={() => setReceiptTxnId(null)}
+      />
     </div>
   );
 }

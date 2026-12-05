@@ -12,6 +12,8 @@ const nonNegIntString = z.union([
 const updateSettingsSchema = z
   .object({
     school_name: z.string().trim().min(1).optional(),
+    school_address: z.string().trim().max(200).optional(),
+    school_phone: z.string().trim().max(40).optional(),
     default_monthly_fee: nonNegIntString.optional(),
     admission_fee: nonNegIntString.optional(),
     whatsapp_country_code: z

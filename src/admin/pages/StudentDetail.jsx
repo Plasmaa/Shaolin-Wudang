@@ -17,6 +17,7 @@ import {
 import BeltBadge from '../students/BeltBadge.jsx';
 import StudentAttendanceTab from '../students/StudentAttendanceTab.jsx';
 import StudentBeltsTab from '../students/StudentBeltsTab.jsx';
+import StudentDocuments from '../students/StudentDocuments.jsx';
 import StudentFeesTab from '../students/StudentFeesTab.jsx';
 
 export default function StudentDetail() {
@@ -281,6 +282,8 @@ export default function StudentDetail() {
               ))}
             </dl>
           </Card>
+
+          <StudentDocuments studentId={student.id} />
 
           <Card className="flex flex-wrap items-center justify-between gap-2">
             <Button

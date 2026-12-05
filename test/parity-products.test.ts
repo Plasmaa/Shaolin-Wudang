@@ -38,6 +38,8 @@ describe('parity: products & sales', () => {
       id: newId(),
       name_en: 'Staff',
       name_bn: 'লাঠি',
+      description: 'Waxwood bo staff',
+      in_shop: true,
       cost_price: 200,
       sell_price: 500,
       stock_qty: 4,
@@ -58,10 +60,19 @@ describe('parity: products & sales', () => {
     await s.expectSame(l, 'GET', '/products');
     await s.expectSame(l, 'GET', '/products?active=all');
 
-    // Update product + 404 cases
+    // Update product (including description & in_shop + validation) + 404 cases
     await s.expectSame(l, 'PUT', `/products/${p1.id}`, {
       sell_price: 550,
       name_bn: '',
+      description: 'Updated staff description',
+      in_shop: false,
+    });
+    await s.expectSame(l, 'PUT', `/products/${p2.id}`, {
+      in_shop: true,
+      description: '',
+    });
+    await s.expectSame(l, 'PUT', `/products/${p1.id}`, {
+      description: 'x'.repeat(1001),
     });
     await s.expectSame(l, 'PUT', '/products/bad', { sell_price: 100 });
     await s.expectSame(l, 'PUT', '/products/999999999', { sell_price: 100 });

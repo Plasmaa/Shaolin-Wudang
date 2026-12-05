@@ -21,6 +21,7 @@ const Khata = lazy(() => import('./pages/Khata.jsx'));
 const PartyStatement = lazy(() => import('./pages/PartyStatement.jsx'));
 const Cashbook = lazy(() => import('./pages/Cashbook.jsx'));
 const Products = lazy(() => import('./pages/Products.jsx'));
+const Orders = lazy(() => import('./pages/Orders.jsx'));
 const Dues = lazy(() => import('./pages/Dues.jsx'));
 const Settings = lazy(() => import('./pages/Settings.jsx'));
 const More = lazy(() => import('./pages/More.jsx'));
@@ -178,6 +179,7 @@ export default function AdminApp() {
       import('./pages/Khata.jsx');
       import('./pages/PartyStatement.jsx');
       import('./pages/Dues.jsx');
+      import('./pages/Orders.jsx');
       import('./pages/More.jsx');
       import('./pages/Sync.jsx');
     }, 2000);
@@ -254,6 +256,7 @@ export default function AdminApp() {
               <Route path="khata/:partyId" element={<PartyStatement />} />
               <Route path="cashbook" element={<Cashbook />} />
               <Route path="products" element={<Products />} />
+              <Route path="orders" element={<Orders />} />
               <Route path="dues" element={<Dues />} />
               <Route path="settings" element={<Settings />} />
               <Route path="sync" element={<Sync />} />

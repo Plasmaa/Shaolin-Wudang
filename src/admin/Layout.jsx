@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { get } from './api.js';
 import { useFmt, useLang, useT } from './i18n/index.jsx';
-import { Button, Modal } from './components/ui.jsx';
+import { Badge, Button, Modal } from './components/ui.jsx';
 import AppUpdateBanner from './components/AppUpdateBanner.jsx';
 import { logoutAndReset } from './offline/runtime.js';
 import { useSyncStatus } from './offline/status.js';
@@ -16,6 +17,7 @@ const SIDEBAR_ITEMS = [
   { to: '/admin/khata', key: 'nav.khata', icon: 'fa-solid fa-book' },
   { to: '/admin/cashbook', key: 'nav.cashbook', icon: 'fa-solid fa-money-bill-transfer' },
   { to: '/admin/products', key: 'nav.products', icon: 'fa-solid fa-box-open' },
+  { to: '/admin/orders', key: 'nav.orders', icon: 'fa-solid fa-bag-shopping', showOrderBadge: true },
   { to: '/admin/dues', key: 'nav.dues', icon: 'fa-solid fa-file-invoice-dollar' },
   { to: '/admin/belts', key: 'nav.belts', icon: 'fa-solid fa-award' },
   { to: '/admin/settings', key: 'nav.settings', icon: 'fa-solid fa-gear' },
@@ -70,6 +72,12 @@ export default function Layout() {
   const { lang, toggleLang } = useLang();
   const queryClient = useQueryClient();
   const { pending } = useSyncStatus();
+
+  const ordersCountQuery = useQuery({
+    queryKey: ['orders', 'new'],
+    queryFn: () => get('/orders?status=new'),
+  });
+  const newOrdersCount = ordersCountQuery.data?.counts?.new ?? 0;
 
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
@@ -134,7 +142,12 @@ export default function Layout() {
               }
             >
               <i className={`${item.icon} w-5 text-center`} />
-              <span>{t(item.key)}</span>
+              <span className="flex-1 truncate">{t(item.key)}</span>
+              {item.showOrderBadge && newOrdersCount > 0 && (
+                <Badge tone="gold" className="tabular-nums">
+                  {fmtNum(newOrdersCount)}
+                </Badge>
+              )}
             </NavLink>
           ))}
         </nav>

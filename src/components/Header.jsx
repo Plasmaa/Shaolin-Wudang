@@ -29,6 +29,7 @@ const Header = () => {
                 <nav className="hidden md:flex space-x-8 font-medium">
                     <Link to="/" className="hover:text-shaolin-gold transition-colors duration-300">Home</Link>
                     <Link to="/about" className="hover:text-shaolin-gold transition-colors duration-300">About</Link>
+                    <Link to="/shop" className="hover:text-shaolin-gold transition-colors duration-300">Shop</Link>
                     <a href="/#programs" className="hover:text-shaolin-gold transition-colors duration-300">Programs</a>
                     <a href="/#branches" className="hover:text-shaolin-gold transition-colors duration-300">Branches</a>
                     <a href="/#contact" className="hover:text-shaolin-gold transition-colors duration-300">Contact</a>
@@ -39,6 +40,7 @@ const Header = () => {
                     <div className="absolute top-full left-0 w-full bg-shaolin-black border-b border-shaolin-gold/20 md:hidden flex flex-col items-center py-4 space-y-4">
                         <Link to="/" className="hover:text-shaolin-gold transition-colors duration-300" onClick={() => setIsOpen(false)}>Home</Link>
                         <Link to="/about" className="hover:text-shaolin-gold transition-colors duration-300" onClick={() => setIsOpen(false)}>About</Link>
+                        <Link to="/shop" className="hover:text-shaolin-gold transition-colors duration-300" onClick={() => setIsOpen(false)}>Shop</Link>
                         <a href="/#programs" className="hover:text-shaolin-gold transition-colors duration-300" onClick={() => setIsOpen(false)}>Programs</a>
                         <a href="/#branches" className="hover:text-shaolin-gold transition-colors duration-300" onClick={() => setIsOpen(false)}>Branches</a>
                         <a href="/#contact" className="hover:text-shaolin-gold transition-colors duration-300" onClick={() => setIsOpen(false)}>Contact</a>

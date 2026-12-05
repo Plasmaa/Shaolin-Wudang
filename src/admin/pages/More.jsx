@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { get } from '../api.js';
 import { useFmt, useLang, useT } from '../i18n/index.jsx';
 import { Badge, Button, Card, Modal, PageHeader } from '../components/ui.jsx';
 import { logoutAndReset } from '../offline/runtime.js';
@@ -10,6 +11,7 @@ import { pendingCount, syncNow } from '../offline/sync.js';
 const MORE_ITEMS = [
   { to: '/admin/cashbook', key: 'nav.cashbook', icon: 'fa-solid fa-money-bill-transfer' },
   { to: '/admin/products', key: 'nav.products', icon: 'fa-solid fa-box-open' },
+  { to: '/admin/orders', key: 'nav.orders', icon: 'fa-solid fa-bag-shopping', showOrderBadge: true },
   { to: '/admin/dues', key: 'nav.dues', icon: 'fa-solid fa-file-invoice-dollar' },
   { to: '/admin/belts', key: 'nav.belts', icon: 'fa-solid fa-award' },
   { to: '/admin/settings', key: 'nav.settings', icon: 'fa-solid fa-gear' },
@@ -22,6 +24,12 @@ export default function More() {
   const { lang, toggleLang } = useLang();
   const queryClient = useQueryClient();
   const { pending, failed } = useSyncStatus();
+
+  const ordersCountQuery = useQuery({
+    queryKey: ['orders', 'new'],
+    queryFn: () => get('/orders?status=new'),
+  });
+  const newOrdersCount = ordersCountQuery.data?.counts?.new ?? 0;
 
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
@@ -71,6 +79,11 @@ export default function More() {
                   className="absolute top-2.5 right-2.5 tabular-nums"
                 >
                   {fmtNum(failed > 0 ? failed : pending)}
+                </Badge>
+              )}
+              {item.showOrderBadge && newOrdersCount > 0 && (
+                <Badge tone="gold" className="absolute top-2.5 right-2.5 tabular-nums">
+                  {fmtNum(newOrdersCount)}
                 </Badge>
               )}
               <div className="w-10 h-10 rounded-full bg-shaolin-gold/15 text-shaolin-gold flex items-center justify-center text-lg">

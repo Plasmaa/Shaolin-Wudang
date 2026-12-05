@@ -324,12 +324,31 @@ describe('Unit C: analytics, export, settings, categories', () => {
 
     const okRes = await apiFetch('/api/settings', {
       method: 'PUT',
-      body: JSON.stringify({ school_name: 'Wudang Academy', default_monthly_fee: '1800' }),
+      body: JSON.stringify({
+        school_name: 'Wudang Academy',
+        school_address: 'Dhaka',
+        school_phone: '01700000000',
+        default_monthly_fee: '1800',
+      }),
     });
     expect(okRes.status).toBe(200);
     const data = (await okRes.json()) as { settings: Record<string, string> };
     expect(data.settings.school_name).toBe('Wudang Academy');
+    expect(data.settings.school_address).toBe('Dhaka');
+    expect(data.settings.school_phone).toBe('01700000000');
     expect(data.settings.default_monthly_fee).toBe('1800');
+
+    const tooLongAddr = await apiFetch('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ school_address: 'x'.repeat(201) }),
+    });
+    expect(tooLongAddr.status).toBe(400);
+
+    const tooLongPhone = await apiFetch('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ school_phone: '9'.repeat(41) }),
+    });
+    expect(tooLongPhone.status).toBe(400);
   });
 
   it('enforces category validation and delete rules (409 system, 409 in_use)', async () => {

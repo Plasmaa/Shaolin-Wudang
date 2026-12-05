@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { get } from '../api.js';
-import { fmtNum } from '../i18n/index.jsx';
+import { fmtMoney, fmtNum } from '../i18n/index.jsx';
 import { fillTemplate, waLink } from '../lib/whatsapp.js';
 
 const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000;
@@ -100,6 +100,45 @@ export function buildReminderWaUrl({ phone, name, amount, settings = {}, lang = 
     amount: fmtNum(Math.round(Number(amount) || 0), lang),
     school,
   });
+  return waLink(phone, msg, countryCode);
+}
+
+/** Build WhatsApp click-to-chat URL with a tuition payment receipt summary. */
+export function buildReceiptWaUrl({
+  phone,
+  name,
+  amount,
+  monthsText = '',
+  receiptNo = '',
+  settings = {},
+  lang = 'en',
+  t,
+}) {
+  if (!phone) return '';
+  const school = settings.school_name || 'Shaolin & Wudang Kung-Fu School';
+  const countryCode = settings.whatsapp_country_code || '880';
+  const formattedAmt = fmtMoney(Math.round(Number(amount) || 0), lang);
+  const vars = {
+    school,
+    name: name || '',
+    amount: formattedAmt,
+    months: monthsText,
+    receiptNo,
+  };
+  let msg;
+  if (typeof t === 'function') {
+    msg = t(monthsText ? 'receipt.waSummary' : 'receipt.waSummaryPlain', vars);
+  } else {
+    const defaultTpl =
+      lang === 'bn'
+        ? monthsText
+          ? 'আসসালামু আলাইকুম, {school}: {name}-এর {months}-এর জন্য {amount} পেমেন্ট গৃহীত হয়েছে। রসিদ নং: {receiptNo}। ধন্যবাদ।'
+          : 'আসসালামু আলাইকুম, {school}: {name}-এর {amount} পেমেন্ট গৃহীত হয়েছে। রসিদ নং: {receiptNo}। ধন্যবাদ।'
+        : monthsText
+          ? 'Assalamu Alaikum, {school}: Payment of {amount} received for {name} ({months}). Receipt No: {receiptNo}. Thank you.'
+          : 'Assalamu Alaikum, {school}: Payment of {amount} received for {name}. Receipt No: {receiptNo}. Thank you.';
+    msg = fillTemplate(defaultTpl, vars);
+  }
   return waLink(phone, msg, countryCode);
 }
 

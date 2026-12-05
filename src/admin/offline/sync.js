@@ -123,7 +123,7 @@ export function createSyncEngine({
    * A 4xx other than 401 can never succeed (bad type, too large, row deleted), so the entry is
    * dropped instead of retried forever; 5xx and network errors keep it for the next run.
    */
-  async function pushFiles() {
+  async function pushFiles(uploaded) {
     if (!db.fileQueue) return 'ok';
     const files = await db.fileQueue.toArray();
     files.sort((a, b) => (a.at || 0) - (b.at || 0));
@@ -143,7 +143,7 @@ export function createSyncEngine({
       if (res.ok || (res.status >= 400 && res.status < 500)) {
         if (!res.ok) console.warn('Dropping queued upload', entry.path, res.status);
         await db.fileQueue.delete(entry.path);
-        onFileUploaded?.(entry.path);
+        uploaded.push(entry.path);
       }
     }
     return 'ok';
@@ -185,15 +185,28 @@ export function createSyncEngine({
     }
 
     // 2b. Push queued files (documents, product images). Their rows were created by outbox ops above.
-    const fileOutcome = await pushFiles();
+    // Listeners are told only after the pull below, so the UI never sees a row whose queued
+    // file is gone but whose server file_url hasn't arrived yet.
+    const uploadedFiles = [];
+    const notifyFiles = () => uploadedFiles.forEach((path) => onFileUploaded?.(path));
+    const fileOutcome = await pushFiles(uploadedFiles);
     if (fileOutcome === 'network_error') {
+      notifyFiles();
       return { stopEarly: true };
     }
     if (fileOutcome === 'unauthorized') {
+      notifyFiles();
       onStatusChange?.({ authRequired: true });
       return { stopEarly: true };
     }
+    try {
+      return await pullIfClear();
+    } finally {
+      notifyFiles();
+    }
+  }
 
+  async function pullIfClear() {
     // 3. Pull only if no pending ops remain.
     const remainingPending = await db.outbox.where('status').equals('pending').count();
     if (remainingPending === 0) {

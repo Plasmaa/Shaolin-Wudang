@@ -7,6 +7,13 @@ import { clientIdSchema, err, parse } from '../lib/http';
 
 const r = new Hono<AppEnv>();
 
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+const IMAGE_MIME_TO_EXT: Record<string, string> = {
+  'image/webp': 'webp',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+};
+
 const dateSchema = z.string().refine(isDate, 'Invalid date');
 const methodSchema = z.enum(['cash', 'bkash', 'nagad', 'bank']);
 const activeFilterSchema = z.enum(['1', '0', 'all']);
@@ -15,6 +22,8 @@ const createProductSchema = z.object({
   id: clientIdSchema.optional(),
   name_en: z.string().trim().min(1),
   name_bn: z.string().trim().nullable().optional(),
+  description: z.string().trim().max(1000).nullable().optional(),
+  in_shop: z.boolean().default(false),
   cost_price: z.number().int().nonnegative(),
   sell_price: z.number().int().nonnegative(),
   stock_qty: z.number().int().nonnegative().default(0),
@@ -24,6 +33,8 @@ const createProductSchema = z.object({
 const updateProductSchema = z.object({
   name_en: z.string().trim().min(1).optional(),
   name_bn: z.string().trim().nullable().optional(),
+  description: z.string().trim().max(1000).nullable().optional(),
+  in_shop: z.boolean().optional(),
   cost_price: z.number().int().nonnegative().optional(),
   sell_price: z.number().int().nonnegative().optional(),
   low_stock_at: z.number().int().nonnegative().optional(),
@@ -81,6 +92,9 @@ interface ProductRow {
   id: number;
   name_en: string;
   name_bn: string | null;
+  description: string | null;
+  image_key: string | null;
+  in_shop: number;
   cost_price: number;
   sell_price: number;
   stock_qty: number;
@@ -125,6 +139,9 @@ function toProduct(row: ProductRow) {
     id: row.id,
     name_en: row.name_en,
     name_bn: row.name_bn,
+    description: row.description,
+    in_shop: Boolean(row.in_shop),
+    image_url: row.image_key ? `/api/shop/image/${row.image_key}` : null,
     cost_price: row.cost_price,
     sell_price: row.sell_price,
     stock_qty: row.stock_qty,
@@ -137,7 +154,7 @@ function toProduct(row: ProductRow) {
 async function loadProduct(db: D1Database, id: number): Promise<ProductRow | null> {
   return db
     .prepare(
-      `SELECT id, name_en, name_bn, cost_price, sell_price, stock_qty, low_stock_at, active
+      `SELECT id, name_en, name_bn, description, image_key, in_shop, cost_price, sell_price, stock_qty, low_stock_at, active
        FROM product
        WHERE id = ?`,
     )
@@ -219,7 +236,7 @@ r.get('/products', async (c) => {
 
   const { results } = await c.env.DB
     .prepare(
-      `SELECT id, name_en, name_bn, cost_price, sell_price, stock_qty, low_stock_at, active
+      `SELECT id, name_en, name_bn, description, image_key, in_shop, cost_price, sell_price, stock_qty, low_stock_at, active
        FROM product
        ${where}
        ORDER BY name_en ASC, id ASC`,
@@ -240,16 +257,20 @@ r.post('/products', async (c) => {
 
   const id = body.id ?? newId();
   const nameBn = normalizeNullable(body.name_bn);
+  const description = normalizeNullable(body.description);
+  const inShop = body.in_shop ? 1 : 0;
 
   await c.env.DB
     .prepare(
-      `INSERT INTO product (id, name_en, name_bn, cost_price, sell_price, stock_qty, low_stock_at, active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+      `INSERT INTO product (id, name_en, name_bn, description, image_key, in_shop, cost_price, sell_price, stock_qty, low_stock_at, active)
+       VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 1)`,
     )
     .bind(
       id,
       body.name_en,
       nameBn,
+      description,
+      inShop,
       body.cost_price,
       body.sell_price,
       body.stock_qty,
@@ -271,6 +292,9 @@ r.put('/products/:id', async (c) => {
 
   const nameEn = body.name_en ?? existing.name_en;
   const nameBn = body.name_bn !== undefined ? normalizeNullable(body.name_bn) : existing.name_bn;
+  const description =
+    body.description !== undefined ? normalizeNullable(body.description) : existing.description;
+  const inShop = body.in_shop !== undefined ? (body.in_shop ? 1 : 0) : existing.in_shop;
   const costPrice = body.cost_price ?? existing.cost_price;
   const sellPrice = body.sell_price ?? existing.sell_price;
   const lowStockAt = body.low_stock_at ?? existing.low_stock_at;
@@ -279,11 +303,51 @@ r.put('/products/:id', async (c) => {
   await c.env.DB
     .prepare(
       `UPDATE product
-       SET name_en = ?, name_bn = ?, cost_price = ?, sell_price = ?, low_stock_at = ?, active = ?
+       SET name_en = ?, name_bn = ?, description = ?, in_shop = ?, cost_price = ?, sell_price = ?, low_stock_at = ?, active = ?
        WHERE id = ?`,
     )
-    .bind(nameEn, nameBn, costPrice, sellPrice, lowStockAt, active, id)
+    .bind(nameEn, nameBn, description, inShop, costPrice, sellPrice, lowStockAt, active, id)
     .run();
+
+  const updated = await loadProduct(c.env.DB, id);
+  return c.json({ product: toProduct(updated!) });
+});
+
+r.put('/products/:id/image', async (c) => {
+  const id = parseId(c.req.param('id'));
+  if (!id) return err(c, 404, 'not_found');
+
+  const contentType = (c.req.header('Content-Type') || '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  const ext = IMAGE_MIME_TO_EXT[contentType];
+  if (!ext) {
+    return err(c, 415, 'unsupported_media_type');
+  }
+
+  const existing = await loadProduct(c.env.DB, id);
+  if (!existing) {
+    return err(c, 404, 'not_found');
+  }
+
+  const buf = await c.req.arrayBuffer();
+  if (buf.byteLength === 0) {
+    return err(c, 400, 'validation');
+  }
+  if (buf.byteLength > MAX_IMAGE_BYTES) {
+    return err(c, 400, 'file_too_large');
+  }
+
+  const key = `products/${id}-${crypto.randomUUID()}.${ext}`;
+  await c.env.PHOTOS.put(key, buf, {
+    httpMetadata: { contentType },
+  });
+  await c.env.DB.prepare('UPDATE product SET image_key = ? WHERE id = ?').bind(key, id).run();
+
+  if (existing.image_key && existing.image_key !== key) {
+    await c.env.PHOTOS.delete(existing.image_key);
+  }
 
   const updated = await loadProduct(c.env.DB, id);
   return c.json({ product: toProduct(updated!) });
@@ -309,6 +373,9 @@ r.delete('/products/:id', async (c) => {
     await c.env.DB.prepare('UPDATE product SET active = 0 WHERE id = ?').bind(id).run();
   } else {
     await c.env.DB.prepare('DELETE FROM product WHERE id = ?').bind(id).run();
+    if (existing.image_key) {
+      await c.env.PHOTOS.delete(existing.image_key);
+    }
   }
 
   return c.json({ ok: true });
@@ -502,7 +569,7 @@ r.post('/sales', async (c) => {
     const placeholders = chunk.map(() => '?').join(', ');
     const { results } = await db
       .prepare(
-        `SELECT id, name_en, name_bn, cost_price, sell_price, stock_qty, low_stock_at, active
+        `SELECT id, name_en, name_bn, description, image_key, in_shop, cost_price, sell_price, stock_qty, low_stock_at, active
          FROM product
          WHERE id IN (${placeholders})`,
       )

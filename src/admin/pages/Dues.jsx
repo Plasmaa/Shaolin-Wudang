@@ -30,6 +30,7 @@ import {
   useSettings,
 } from '../money/helpers.js';
 import { AlertError, QueryError, QueryLoading, Toast, useToast } from '../money/components.jsx';
+import ReceiptModal from '../components/ReceiptModal.jsx';
 
 const STATUS_FILTERS = ['all', 'unpaid', 'partial', 'paid', 'paused', 'waived', 'not_generated'];
 
@@ -56,9 +57,9 @@ function RecordPaymentModal({ open, onClose, item, month, onSaved }) {
 
   const mutation = useMutation({
     mutationFn: (payload) => post('/txns', payload),
-    onSuccess: () => {
+    onSuccess: (res) => {
       invalidateMoneyQueries(qc, { partyId: item.party_id });
-      onSaved?.();
+      onSaved?.(res?.txn);
       onClose();
     },
     onError: (err) => setErrMsg(getApiErrorMessage(err, t)),
@@ -358,6 +359,7 @@ export default function Dues() {
   const [statusFilter, setStatusFilter] = useState('all');
 
   const [payItem, setPayItem] = useState(null);
+  const [receiptTarget, setReceiptTarget] = useState(null);
   const [editAmtItem, setEditAmtItem] = useState(null);
   const [waiveItem, setWaiveItem] = useState(null);
   const [pauseItem, setPauseItem] = useState(null);
@@ -695,7 +697,15 @@ export default function Dues() {
           onClose={() => setPayItem(null)}
           item={payItem}
           month={month}
-          onSaved={() => showToast(t('statement.entryAdded'))}
+          onSaved={(txn) => {
+            showToast(t('statement.entryAdded'));
+            if (txn?.id) {
+              setReceiptTarget({
+                txnId: txn.id,
+                partyId: txn.party_id ?? payItem.party_id,
+              });
+            }
+          }}
         />
       )}
 
@@ -769,6 +779,12 @@ export default function Dues() {
           lang={lang}
         />
       )}
+
+      <ReceiptModal
+        txnId={receiptTarget?.txnId}
+        partyId={receiptTarget?.partyId}
+        onClose={() => setReceiptTarget(null)}
+      />
     </div>
   );
 }
