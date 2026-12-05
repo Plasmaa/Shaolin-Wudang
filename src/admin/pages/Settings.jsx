@@ -118,6 +118,47 @@ export default function Settings() {
     });
   }
 
+  // --- Shop delivery charges form ---
+  const [deliveryDraft, setDeliveryDraft] = useState(null);
+  const [deliveryFeedback, setDeliveryFeedback] = useState(null);
+
+  const deliveryValues = deliveryDraft ?? {
+    delivery_charge_inside_dhaka: serverSettings.delivery_charge_inside_dhaka ?? '80',
+    delivery_charge_outside_dhaka: serverSettings.delivery_charge_outside_dhaka ?? '140',
+  };
+
+  const saveDeliveryMutation = useMutation({
+    mutationFn: (payload) => put('/settings', payload),
+    onSuccess: (res) => {
+      queryClient.setQueryData(['settings'], res);
+      queryClient.invalidateQueries({ queryKey: ['settings'] });
+      setDeliveryDraft(null);
+      setDeliveryFeedback({ tone: 'success', text: t('shop.delivery.saveSuccess') });
+    },
+    onError: () => {
+      setDeliveryFeedback({ tone: 'error', text: t('common.error') });
+    },
+  });
+
+  function handleDeliveryChange(field, value) {
+    setDeliveryFeedback(null);
+    setDeliveryDraft((prev) => ({ ...(prev ?? deliveryValues), [field]: value }));
+  }
+
+  function handleDeliverySubmit(e) {
+    e.preventDefault();
+    setDeliveryFeedback(null);
+    const clampCharge = (raw, fallback) => {
+      const n = Number(raw);
+      if (!Number.isFinite(n)) return fallback;
+      return String(Math.min(10000, Math.max(0, Math.round(n))));
+    };
+    saveDeliveryMutation.mutate({
+      delivery_charge_inside_dhaka: clampCharge(deliveryValues.delivery_charge_inside_dhaka, '80'),
+      delivery_charge_outside_dhaka: clampCharge(deliveryValues.delivery_charge_outside_dhaka, '140'),
+    });
+  }
+
   // --- Reminder templates form ---
   const [templateDraft, setTemplateDraft] = useState(null);
   const [templateFeedback, setTemplateFeedback] = useState(null);
@@ -433,6 +474,66 @@ export default function Settings() {
 
             <div className="flex justify-end">
               <Button type="submit" loading={saveSchoolMutation.isPending}>
+                <i className="fa-solid fa-floppy-disk" />
+                {t('common.save')}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Card>
+
+      {/* 1b. Shop delivery charges */}
+      <Card>
+        <div className="mb-4">
+          <h2 className="text-base font-semibold text-shaolin-gold">
+            {t('shop.delivery.title')}
+          </h2>
+          <p className="text-xs text-gray-400 mt-0.5">{t('shop.delivery.subtitle')}</p>
+        </div>
+
+        {settingsQuery.isLoading ? (
+          <div className="py-8 flex justify-center">
+            <Spinner />
+          </div>
+        ) : settingsQuery.isError ? (
+          <p className="text-sm text-red-400">{t('common.error')}</p>
+        ) : (
+          <form onSubmit={handleDeliverySubmit} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Field label={t('shop.delivery.insideDhaka')} hint={t('shop.delivery.rangeHint')}>
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                  max="10000"
+                  step="1"
+                  required
+                  value={deliveryValues.delivery_charge_inside_dhaka}
+                  onChange={(e) =>
+                    handleDeliveryChange('delivery_charge_inside_dhaka', e.target.value)
+                  }
+                />
+              </Field>
+              <Field label={t('shop.delivery.outsideDhaka')} hint={t('shop.delivery.rangeHint')}>
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                  max="10000"
+                  step="1"
+                  required
+                  value={deliveryValues.delivery_charge_outside_dhaka}
+                  onChange={(e) =>
+                    handleDeliveryChange('delivery_charge_outside_dhaka', e.target.value)
+                  }
+                />
+              </Field>
+            </div>
+
+            <StatusBanner message={deliveryFeedback?.text} tone={deliveryFeedback?.tone} />
+
+            <div className="flex justify-end">
+              <Button type="submit" loading={saveDeliveryMutation.isPending}>
                 <i className="fa-solid fa-floppy-disk" />
                 {t('common.save')}
               </Button>

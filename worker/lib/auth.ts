@@ -179,9 +179,7 @@ export const requireJsonForMutations: MiddlewareHandler<AppEnv> = async (c, next
     const isImageUpload =
       method === 'PUT' &&
       (/^\/api\/students\/[^/]+\/photo$/.test(c.req.path) ||
-        /^\/api\/product-images\/[^/]+\/file$/.test(c.req.path) ||
-        // shortcut: legacy single-image route, removed by the product-gallery work.
-        /^\/api\/products\/[^/]+\/image$/.test(c.req.path));
+        /^\/api\/product-images\/[^/]+\/file$/.test(c.req.path));
     const isDocumentUpload = method === 'PUT' && /^\/api\/documents\/[^/]+\/file$/.test(c.req.path);
 
     if (isImageUpload) {

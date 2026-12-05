@@ -39,11 +39,12 @@ r.post('/auth/login', async (c) => {
   }
 
   const user = await db
-    .prepare('SELECT id, username, pass_hash, salt, iterations FROM admin_user WHERE username = ?')
+    .prepare('SELECT id, username, role, pass_hash, salt, iterations FROM admin_user WHERE username = ?')
     .bind(body.username)
     .first<{
       id: number;
       username: string;
+      role: string;
       pass_hash: string;
       salt: string;
       iterations: number;
@@ -59,7 +60,8 @@ r.post('/auth/login', async (c) => {
   setSessionCookie(c, token);
   await pruneExpiredAuth(db);
 
-  return c.json({ user: { id: user.id, username: user.username } });
+  const role = user.role === 'owner' ? 'owner' : 'admin';
+  return c.json({ user: { id: user.id, username: user.username, role } });
 });
 
 r.post('/auth/logout', async (c) => {
@@ -74,13 +76,19 @@ r.post('/auth/logout', async (c) => {
 
 r.get('/auth/me', async (c) => {
   const user = await c.env.DB
-    .prepare('SELECT id, username FROM admin_user WHERE id = ?')
+    .prepare('SELECT id, username, role FROM admin_user WHERE id = ?')
     .bind(c.var.userId)
-    .first<{ id: number; username: string }>();
+    .first<{ id: number; username: string; role: string }>();
   if (!user) {
     return err(c, 401, 'unauthorized');
   }
-  return c.json({ user });
+  return c.json({
+    user: {
+      id: user.id,
+      username: user.username,
+      role: user.role === 'owner' ? 'owner' : 'admin',
+    },
+  });
 });
 
 r.post('/auth/password', async (c) => {
@@ -99,10 +107,14 @@ r.post('/auth/password', async (c) => {
   }
 
   const nextHash = await hashPassword(body.next);
-  await db
-    .prepare('UPDATE admin_user SET pass_hash = ?, salt = ?, iterations = ? WHERE id = ?')
-    .bind(nextHash.hash, nextHash.salt, nextHash.iterations, user.id)
-    .run();
+  await db.batch([
+    db
+      .prepare('UPDATE admin_user SET pass_hash = ?, salt = ?, iterations = ? WHERE id = ?')
+      .bind(nextHash.hash, nextHash.salt, nextHash.iterations, user.id),
+    db
+      .prepare('DELETE FROM session WHERE user_id = ? AND token_hash != ?')
+      .bind(user.id, c.var.sessionHash),
+  ]);
 
   return c.json({ ok: true });
 });

@@ -329,6 +329,8 @@ describe('Unit C: analytics, export, settings, categories', () => {
         school_address: 'Dhaka',
         school_phone: '01700000000',
         default_monthly_fee: '1800',
+        delivery_charge_inside_dhaka: 100,
+        delivery_charge_outside_dhaka: '180',
       }),
     });
     expect(okRes.status).toBe(200);
@@ -337,6 +339,14 @@ describe('Unit C: analytics, export, settings, categories', () => {
     expect(data.settings.school_address).toBe('Dhaka');
     expect(data.settings.school_phone).toBe('01700000000');
     expect(data.settings.default_monthly_fee).toBe('1800');
+    expect(data.settings.delivery_charge_inside_dhaka).toBe('100');
+    expect(data.settings.delivery_charge_outside_dhaka).toBe('180');
+
+    const badDelivery = await apiFetch('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ delivery_charge_inside_dhaka: 10001 }),
+    });
+    expect(badDelivery.status).toBe(400);
 
     const tooLongAddr = await apiFetch('/api/settings', {
       method: 'PUT',

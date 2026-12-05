@@ -41,6 +41,14 @@ const updateProductSchema = z.object({
   active: z.boolean().optional(),
 });
 
+const createProductImageSchema = z.object({
+  id: clientIdSchema.optional(),
+});
+
+const reorderProductImagesSchema = z.object({
+  ids: z.array(z.number().int().positive()),
+});
+
 const stockMoveSchema = z
   .object({
     txn_id: clientIdSchema.optional(),
@@ -93,13 +101,19 @@ interface ProductRow {
   name_en: string;
   name_bn: string | null;
   description: string | null;
-  image_key: string | null;
   in_shop: number;
   cost_price: number;
   sell_price: number;
   stock_qty: number;
   low_stock_at: number;
   active: number;
+}
+
+interface ProductImageRow {
+  id: number;
+  product_id: number;
+  file_key: string | null;
+  sort_order: number;
 }
 
 interface SaleRow {
@@ -134,14 +148,38 @@ function normalizeNullable(val: string | null | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function toProduct(row: ProductRow) {
+function productImageUrl(fileKey: string | null): string | null {
+  return fileKey ? `/api/shop/image/${fileKey}` : null;
+}
+
+function formatProductImage(row: ProductImageRow) {
+  return {
+    id: row.id,
+    url: productImageUrl(row.file_key),
+    sort_order: row.sort_order,
+  };
+}
+
+function formatProductImageDetail(row: ProductImageRow) {
+  return {
+    id: row.id,
+    product_id: row.product_id,
+    url: productImageUrl(row.file_key),
+    sort_order: row.sort_order,
+  };
+}
+
+function toProduct(row: ProductRow, imageRows: ProductImageRow[] = []) {
+  const images = imageRows.map(formatProductImage);
+  const imageUrl = images.find((im) => im.url !== null)?.url ?? null;
   return {
     id: row.id,
     name_en: row.name_en,
     name_bn: row.name_bn,
     description: row.description,
     in_shop: Boolean(row.in_shop),
-    image_url: row.image_key ? `/api/shop/image/${row.image_key}` : null,
+    image_url: imageUrl,
+    images,
     cost_price: row.cost_price,
     sell_price: row.sell_price,
     stock_qty: row.stock_qty,
@@ -154,12 +192,45 @@ function toProduct(row: ProductRow) {
 async function loadProduct(db: D1Database, id: number): Promise<ProductRow | null> {
   return db
     .prepare(
-      `SELECT id, name_en, name_bn, description, image_key, in_shop, cost_price, sell_price, stock_qty, low_stock_at, active
+      `SELECT id, name_en, name_bn, description, in_shop, cost_price, sell_price, stock_qty, low_stock_at, active
        FROM product
        WHERE id = ?`,
     )
     .bind(id)
     .first<ProductRow>();
+}
+
+async function loadProductImagesMap(
+  db: D1Database,
+  productIds: number[],
+): Promise<Map<number, ProductImageRow[]>> {
+  const map = new Map<number, ProductImageRow[]>();
+  for (let i = 0; i < productIds.length; i += CHUNK_SIZE) {
+    const chunk = productIds.slice(i, i + CHUNK_SIZE);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const { results } = await db
+      .prepare(
+        `SELECT id, product_id, file_key, sort_order
+         FROM product_image
+         WHERE product_id IN (${placeholders})
+         ORDER BY sort_order ASC, id ASC`,
+      )
+      .bind(...chunk)
+      .all<ProductImageRow>();
+    for (const row of results) {
+      const list = map.get(row.product_id) ?? [];
+      list.push(row);
+      map.set(row.product_id, list);
+    }
+  }
+  return map;
+}
+
+async function loadProductWithImages(db: D1Database, id: number) {
+  const row = await loadProduct(db, id);
+  if (!row) return null;
+  const imagesMap = await loadProductImagesMap(db, [id]);
+  return toProduct(row, imagesMap.get(id) ?? []);
 }
 
 async function loadSaleItemsMap(
@@ -236,22 +307,26 @@ r.get('/products', async (c) => {
 
   const { results } = await c.env.DB
     .prepare(
-      `SELECT id, name_en, name_bn, description, image_key, in_shop, cost_price, sell_price, stock_qty, low_stock_at, active
+      `SELECT id, name_en, name_bn, description, in_shop, cost_price, sell_price, stock_qty, low_stock_at, active
        FROM product
        ${where}
        ORDER BY name_en ASC, id ASC`,
     )
     .all<ProductRow>();
 
-  return c.json({ items: results.map(toProduct) });
+  const imagesMap = await loadProductImagesMap(
+    c.env.DB,
+    results.map((p) => p.id),
+  );
+  return c.json({ items: results.map((p) => toProduct(p, imagesMap.get(p.id) ?? [])) });
 });
 
 r.post('/products', async (c) => {
   const body = parse(createProductSchema, await c.req.json().catch(() => null));
   if (body.id !== undefined) {
-    const existing = await loadProduct(c.env.DB, body.id);
+    const existing = await loadProductWithImages(c.env.DB, body.id);
     if (existing) {
-      return c.json({ product: toProduct(existing) });
+      return c.json({ product: existing });
     }
   }
 
@@ -278,8 +353,8 @@ r.post('/products', async (c) => {
     )
     .run();
 
-  const row = await loadProduct(c.env.DB, id);
-  return c.json({ product: toProduct(row!) });
+  const product = await loadProductWithImages(c.env.DB, id);
+  return c.json({ product: product! });
 });
 
 r.put('/products/:id', async (c) => {
@@ -309,11 +384,67 @@ r.put('/products/:id', async (c) => {
     .bind(nameEn, nameBn, description, inShop, costPrice, sellPrice, lowStockAt, active, id)
     .run();
 
-  const updated = await loadProduct(c.env.DB, id);
-  return c.json({ product: toProduct(updated!) });
+  const updated = await loadProductWithImages(c.env.DB, id);
+  return c.json({ product: updated! });
 });
 
-r.put('/products/:id/image', async (c) => {
+r.post('/products/:id/images', async (c) => {
+  const productId = parseId(c.req.param('id'));
+  if (!productId) return err(c, 404, 'not_found');
+
+  const body = parse(createProductImageSchema, await c.req.json().catch(() => null));
+  const db = c.env.DB;
+
+  if (body.id !== undefined) {
+    const existing = await db
+      .prepare('SELECT id, product_id, file_key, sort_order FROM product_image WHERE id = ?')
+      .bind(body.id)
+      .first<ProductImageRow>();
+    if (existing) {
+      return c.json({ image: formatProductImageDetail(existing) }, 200);
+    }
+  }
+
+  const product = await db
+    .prepare('SELECT id FROM product WHERE id = ?')
+    .bind(productId)
+    .first<{ id: number }>();
+  if (!product) return err(c, 404, 'not_found');
+
+  const stats = await db
+    .prepare(
+      'SELECT COUNT(*) AS cnt, COALESCE(MAX(sort_order), -1) AS max_order FROM product_image WHERE product_id = ?',
+    )
+    .bind(productId)
+    .first<{ cnt: number; max_order: number }>();
+
+  const count = Number(stats?.cnt ?? 0);
+  if (count >= 6) {
+    return err(c, 409, 'too_many_images');
+  }
+
+  const imgId = body.id ?? newId();
+  const sortOrder = Number(stats?.max_order ?? -1) + 1;
+
+  await db
+    .prepare('INSERT INTO product_image (id, product_id, file_key, sort_order) VALUES (?, ?, NULL, ?)')
+    .bind(imgId, productId, sortOrder)
+    .run();
+
+  return c.json(
+    {
+      image: {
+        id: imgId,
+        product_id: productId,
+        url: null,
+        sort_order: sortOrder,
+      },
+    },
+    201,
+  );
+});
+
+r.put('/product-images/:id/file', async (c) => {
   const id = parseId(c.req.param('id'));
   if (!id) return err(c, 404, 'not_found');
 
@@ -326,7 +457,10 @@ r.put('/products/:id/image', async (c) => {
     return err(c, 415, 'unsupported_media_type');
   }
 
-  const existing = await loadProduct(c.env.DB, id);
+  const existing = await c.env.DB
+    .prepare('SELECT id, product_id, file_key, sort_order FROM product_image WHERE id = ?')
+    .bind(id)
+    .first<ProductImageRow>();
   if (!existing) {
     return err(c, 404, 'not_found');
   }
@@ -339,18 +473,73 @@ r.put('/products/:id/image', async (c) => {
     return err(c, 400, 'file_too_large');
   }
 
-  const key = `products/${id}-${crypto.randomUUID()}.${ext}`;
+  const key = `products/${existing.product_id}-${crypto.randomUUID()}.${ext}`;
   await c.env.PHOTOS.put(key, buf, {
     httpMetadata: { contentType },
   });
-  await c.env.DB.prepare('UPDATE product SET image_key = ? WHERE id = ?').bind(key, id).run();
+  await c.env.DB.prepare('UPDATE product_image SET file_key = ? WHERE id = ?').bind(key, id).run();
 
-  if (existing.image_key && existing.image_key !== key) {
-    await c.env.PHOTOS.delete(existing.image_key);
+  return c.json({
+    image: formatProductImageDetail({
+      ...existing,
+      file_key: key,
+    }),
+  });
+});
+
+r.delete('/product-images/:id', async (c) => {
+  const id = parseId(c.req.param('id'));
+  if (!id) return err(c, 404, 'not_found');
+
+  const existing = await c.env.DB
+    .prepare('SELECT id FROM product_image WHERE id = ?')
+    .bind(id)
+    .first<{ id: number }>();
+  if (!existing) {
+    return err(c, 404, 'not_found');
   }
 
-  const updated = await loadProduct(c.env.DB, id);
-  return c.json({ product: toProduct(updated!) });
+  await c.env.DB.prepare('DELETE FROM product_image WHERE id = ?').bind(id).run();
+  return c.json({ ok: true });
+});
+
+r.put('/products/:id/images/order', async (c) => {
+  const id = parseId(c.req.param('id'));
+  if (!id) return err(c, 404, 'not_found');
+
+  const body = parse(reorderProductImagesSchema, await c.req.json().catch(() => null));
+  const db = c.env.DB;
+
+  const product = await loadProduct(db, id);
+  if (!product) return err(c, 404, 'not_found');
+
+  const { results: rows } = await db
+    .prepare('SELECT id FROM product_image WHERE product_id = ?')
+    .bind(id)
+    .all<{ id: number }>();
+
+  const existingIds = new Set(rows.map((r) => r.id));
+  const uniqueIncoming = new Set(body.ids);
+  if (
+    body.ids.length !== rows.length ||
+    uniqueIncoming.size !== body.ids.length ||
+    body.ids.some((imgId) => !existingIds.has(imgId))
+  ) {
+    return err(c, 400, 'validation');
+  }
+
+  if (body.ids.length > 0) {
+    await db.batch(
+      body.ids.map((imgId, idx) =>
+        db
+          .prepare('UPDATE product_image SET sort_order = ? WHERE id = ? AND product_id = ?')
+          .bind(idx, imgId, id),
+      ),
+    );
+  }
+
+  const updated = await loadProductWithImages(db, id);
+  return c.json({ product: updated! });
 });
 
 r.delete('/products/:id', async (c) => {
@@ -372,10 +561,10 @@ r.delete('/products/:id', async (c) => {
   if (refs && (refs.has_moves || refs.has_sales)) {
     await c.env.DB.prepare('UPDATE product SET active = 0 WHERE id = ?').bind(id).run();
   } else {
-    await c.env.DB.prepare('DELETE FROM product WHERE id = ?').bind(id).run();
-    if (existing.image_key) {
-      await c.env.PHOTOS.delete(existing.image_key);
-    }
+    await c.env.DB.batch([
+      c.env.DB.prepare('DELETE FROM product_image WHERE product_id = ?').bind(id),
+      c.env.DB.prepare('DELETE FROM product WHERE id = ?').bind(id),
+    ]);
   }
 
   return c.json({ ok: true });
@@ -395,7 +584,8 @@ r.post('/products/:id/stock', async (c) => {
       .bind(body.txn_id)
       .first<{ id: number }>();
     if (existingTxn) {
-      return c.json({ product: toProduct(existing) });
+      const current = await loadProductWithImages(c.env.DB, id);
+      return c.json({ product: current! });
     }
   }
 
@@ -441,8 +631,8 @@ r.post('/products/:id/stock', async (c) => {
   }
 
   await c.env.DB.batch(stmts);
-  const updated = await loadProduct(c.env.DB, id);
-  return c.json({ product: toProduct(updated!) });
+  const updated = await loadProductWithImages(c.env.DB, id);
+  return c.json({ product: updated! });
 });
 
 r.get('/products/:id/moves', async (c) => {
@@ -569,7 +759,7 @@ r.post('/sales', async (c) => {
     const placeholders = chunk.map(() => '?').join(', ');
     const { results } = await db
       .prepare(
-        `SELECT id, name_en, name_bn, description, image_key, in_shop, cost_price, sell_price, stock_qty, low_stock_at, active
+        `SELECT id, name_en, name_bn, description, in_shop, cost_price, sell_price, stock_qty, low_stock_at, active
          FROM product
          WHERE id IN (${placeholders})`,
       )

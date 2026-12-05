@@ -21,6 +21,42 @@ function normalizeNullable(val: string | null | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+const DEFAULT_DELIVERY_INSIDE_DHAKA = 80;
+const DEFAULT_DELIVERY_OUTSIDE_DHAKA = 140;
+
+function parseId(raw: string): number | null {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+function parseDeliveryCharge(raw: string | undefined, fallback: number): number {
+  if (raw === undefined) return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 ? n : fallback;
+}
+
+async function loadDeliveryCharges(db: D1Database): Promise<{
+  inside_dhaka: number;
+  outside_dhaka: number;
+}> {
+  const { results } = await db
+    .prepare(
+      "SELECT key, value FROM setting WHERE key IN ('delivery_charge_inside_dhaka', 'delivery_charge_outside_dhaka')",
+    )
+    .all<{ key: string; value: string }>();
+  const map = new Map(results.map((r) => [r.key, r.value]));
+  return {
+    inside_dhaka: parseDeliveryCharge(
+      map.get('delivery_charge_inside_dhaka'),
+      DEFAULT_DELIVERY_INSIDE_DHAKA,
+    ),
+    outside_dhaka: parseDeliveryCharge(
+      map.get('delivery_charge_outside_dhaka'),
+      DEFAULT_DELIVERY_OUTSIDE_DHAKA,
+    ),
+  };
+}
+
 const createOrderSchema = z
   .object({
     customer_name: z.string().trim().min(1).max(80),
@@ -36,6 +72,7 @@ const createOrderSchema = z
       return normalized;
     }),
     fulfillment: z.enum(['delivery', 'pickup']),
+    delivery_zone: z.enum(['inside_dhaka', 'outside_dhaka']).nullable().optional(),
     address: z.string().nullable().optional(),
     note: z.string().trim().max(300).nullable().optional(),
     items: z
@@ -63,6 +100,13 @@ const createOrderSchema = z
           code: z.ZodIssueCode.custom,
           path: ['address'],
           message: 'Address must be at most 300 characters',
+        });
+      }
+      if (val.delivery_zone !== 'inside_dhaka' && val.delivery_zone !== 'outside_dhaka') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['delivery_zone'],
+          message: 'Delivery zone is required for delivery',
         });
       }
     }
@@ -96,7 +140,18 @@ interface ShopProductRow {
   description: string | null;
   sell_price: number;
   stock_qty: number;
-  image_key: string | null;
+  file_key: string | null;
+}
+
+interface ShopProductDetailRow {
+  id: number;
+  name_en: string;
+  name_bn: string | null;
+  description: string | null;
+  sell_price: number;
+  stock_qty: number;
+  active: number;
+  in_shop: number;
 }
 
 interface OrderProductRow {
@@ -108,16 +163,21 @@ interface OrderProductRow {
   in_shop: number;
 }
 
-// Public shop (no auth; exempted in worker/index.ts): GET /shop/products, GET /shop/image/:key, POST /shop/orders.
+// Public shop (no auth; exempted in worker/index.ts): GET /shop/products, GET /shop/products/:id, GET /shop/config, GET /shop/image/:key, POST /shop/orders.
 const r = new Hono<AppEnv>();
 
 r.get('/shop/products', async (c) => {
   const { results } = await c.env.DB
     .prepare(
-      `SELECT id, name_en, name_bn, description, sell_price, stock_qty, image_key
-       FROM product
-       WHERE active = 1 AND in_shop = 1
-       ORDER BY name_en ASC, id ASC`,
+      `SELECT p.id, p.name_en, p.name_bn, p.description, p.sell_price, p.stock_qty,
+              (SELECT pi.file_key
+               FROM product_image pi
+               WHERE pi.product_id = p.id AND pi.file_key IS NOT NULL
+               ORDER BY pi.sort_order ASC, pi.id ASC
+               LIMIT 1) AS file_key
+       FROM product p
+       WHERE p.active = 1 AND p.in_shop = 1
+       ORDER BY p.name_en ASC, p.id ASC`,
     )
     .all<ShopProductRow>();
 
@@ -128,10 +188,61 @@ r.get('/shop/products', async (c) => {
     description: row.description,
     sell_price: row.sell_price,
     in_stock: row.stock_qty > 0,
-    image_url: row.image_key ? `/api/shop/image/${row.image_key}` : null,
+    image_url: row.file_key ? `/api/shop/image/${row.file_key}` : null,
   }));
 
   return c.json({ items }, 200, { 'Cache-Control': 'public, max-age=60' });
+});
+
+r.get('/shop/products/:id', async (c) => {
+  const id = parseId(c.req.param('id'));
+  if (!id) return err(c, 404, 'not_found');
+
+  const row = await c.env.DB
+    .prepare(
+      `SELECT id, name_en, name_bn, description, sell_price, stock_qty, active, in_shop
+       FROM product
+       WHERE id = ?`,
+    )
+    .bind(id)
+    .first<ShopProductDetailRow>();
+
+  if (!row || row.active !== 1 || row.in_shop !== 1) {
+    return err(c, 404, 'not_found');
+  }
+
+  const { results: imageRows } = await c.env.DB
+    .prepare(
+      `SELECT file_key
+       FROM product_image
+       WHERE product_id = ? AND file_key IS NOT NULL
+       ORDER BY sort_order ASC, id ASC`,
+    )
+    .bind(id)
+    .all<{ file_key: string }>();
+
+  const images = imageRows.map((im) => `/api/shop/image/${im.file_key}`);
+  return c.json(
+    {
+      product: {
+        id: row.id,
+        name_en: row.name_en,
+        name_bn: row.name_bn,
+        description: row.description,
+        sell_price: row.sell_price,
+        in_stock: row.stock_qty > 0,
+        image_url: images[0] ?? null,
+        images,
+      },
+    },
+    200,
+    { 'Cache-Control': 'public, max-age=60' },
+  );
+});
+
+r.get('/shop/config', async (c) => {
+  const delivery = await loadDeliveryCharges(c.env.DB);
+  return c.json({ delivery }, 200, { 'Cache-Control': 'public, max-age=60' });
 });
 
 r.get('/shop/image/:key{.+}', async (c) => {
@@ -161,7 +272,7 @@ r.post('/shop/orders', async (c) => {
   const body = parse(createOrderSchema, await c.req.json().catch(() => null));
 
   if (typeof body.website === 'string' && body.website.trim().length > 0) {
-    return c.json({ order: { id: 0, total: 0 } }, 201);
+    return c.json({ order: { id: 0, subtotal: 0, delivery_charge: 0, total: 0 } }, 201);
   }
 
   const db = c.env.DB;
@@ -201,12 +312,20 @@ r.post('/shop/orders', async (c) => {
   const orderId = newId();
   const address = body.fulfillment === 'delivery' ? body.address!.trim() : null;
   const note = normalizeNullable(body.note);
+  const deliveryZone = body.fulfillment === 'delivery' ? body.delivery_zone! : null;
 
-  let total = 0;
+  let deliveryCharge = 0;
+  if (body.fulfillment === 'delivery' && deliveryZone) {
+    const charges = await loadDeliveryCharges(db);
+    deliveryCharge =
+      deliveryZone === 'inside_dhaka' ? charges.inside_dhaka : charges.outside_dhaka;
+  }
+
+  let subtotal = 0;
   const itemStmts: D1PreparedStatement[] = [];
   for (const [productId, qty] of mergedQty.entries()) {
     const prod = productMap.get(productId)!;
-    total += qty * prod.sell_price;
+    subtotal += qty * prod.sell_price;
     itemStmts.push(
       db
         .prepare(
@@ -217,12 +336,25 @@ r.post('/shop/orders', async (c) => {
     );
   }
 
+  const total = subtotal + deliveryCharge;
+
   const orderStmt = db
     .prepare(
-      `INSERT INTO shop_order (id, status, customer_name, phone, fulfillment, address, note, total, sale_id)
-       VALUES (?, 'new', ?, ?, ?, ?, ?, ?, NULL)`,
+      `INSERT INTO shop_order (id, status, customer_name, phone, fulfillment, delivery_zone, delivery_charge, subtotal, address, note, total, sale_id, delivery_txn_id)
+       VALUES (?, 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
     )
-    .bind(orderId, body.customer_name, body.phone, body.fulfillment, address, note, total);
+    .bind(
+      orderId,
+      body.customer_name,
+      body.phone,
+      body.fulfillment,
+      deliveryZone,
+      deliveryCharge,
+      subtotal,
+      address,
+      note,
+      total,
+    );
 
   const attemptStmt = db
     .prepare('INSERT INTO order_attempt (id, ip, at) VALUES (?, ?, ?)')
@@ -231,7 +363,7 @@ r.post('/shop/orders', async (c) => {
   await db.batch([orderStmt, ...itemStmts, attemptStmt]);
   await pruneOldOrderAttempts(db);
 
-  return c.json({ order: { id: orderId, total } }, 201);
+  return c.json({ order: { id: orderId, subtotal, delivery_charge: deliveryCharge, total } }, 201);
 });
 
 export default r;

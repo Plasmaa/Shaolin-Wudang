@@ -123,13 +123,17 @@ describe('parity: attendance, settings & categories', () => {
       school_address: 'House 12, Road 4, Dhanmondi, Dhaka',
       school_phone: '01711000000',
       default_monthly_fee: 1500,
+      delivery_charge_inside_dhaka: 90,
+      delivery_charge_outside_dhaka: '150',
       whatsapp_country_code: 880,
     });
     await s.expectSame(l, 'GET', '/settings');
-    // Unknown key and over-length receipt header fields rejected by strict schema
+    // Unknown key, over-length receipt header fields, and out-of-range delivery charges rejected by strict schema
     await s.expectSame(l, 'PUT', '/settings', { unknown_key: 'x' });
     await s.expectSame(l, 'PUT', '/settings', { school_address: 'a'.repeat(201) });
     await s.expectSame(l, 'PUT', '/settings', { school_phone: '1'.repeat(41) });
+    await s.expectSame(l, 'PUT', '/settings', { delivery_charge_inside_dhaka: 10001 });
+    await s.expectSame(l, 'PUT', '/settings', { delivery_charge_outside_dhaka: -1 });
 
     await s.expectSame(l, 'GET', '/categories');
     await s.expectSame(l, 'GET', '/categories?direction=in');

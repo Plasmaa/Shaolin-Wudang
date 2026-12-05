@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { newId } from '../../../shared/ids';
 import { del, get, post, put, queueUpload } from '../api.js';
 import { useFmt, useLang, useT } from '../i18n/index.jsx';
 import { useQueuedFile } from '../offline/photos.js';
@@ -34,7 +35,8 @@ function productName(p, lang) {
 }
 
 function ProductThumb({ product, name, size = 'md' }) {
-  const uploadPath = product?.id ? `/api/products/${product.id}/image` : null;
+  const firstImage = product?.images?.[0];
+  const uploadPath = firstImage?.id ? `/api/product-images/${firstImage.id}/file` : null;
   const { url } = useQueuedFile(uploadPath, product?.image_url);
   const dims = size === 'lg' ? 'w-16 h-16' : 'w-12 h-12';
 
@@ -58,11 +60,103 @@ function ProductThumb({ product, name, size = 'md' }) {
   );
 }
 
+const MAX_PRODUCT_IMAGES = 6;
+const MAX_PRODUCT_IMAGE_BYTES = 2 * 1024 * 1024;
+
+function GalleryTile({
+  image,
+  index,
+  total,
+  busy,
+  onMoveLeft,
+  onMoveRight,
+  onMakeMain,
+  onRemove,
+}) {
+  const t = useT();
+  const uploadPath = `/api/product-images/${image.id}/file`;
+  const { url, pending } = useQueuedFile(uploadPath, image.url);
+  const isMain = index === 0;
+
+  return (
+    <div
+      className={`rounded-lg bg-shaolin-dark border overflow-hidden flex flex-col ${
+        isMain ? 'col-span-2 border-shaolin-gold/45' : 'border-white/15'
+      }`}
+    >
+      <div
+        className={`relative bg-shaolin-black overflow-hidden ${
+          isMain ? 'aspect-[16/10]' : 'aspect-square'
+        }`}
+      >
+        {url ? (
+          <img src={url} alt="" className="w-full h-full object-cover" />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center text-gray-500">
+            <i className="fa-solid fa-image text-xl" />
+          </div>
+        )}
+        <div className="absolute top-1.5 left-1.5 flex flex-wrap gap-1">
+          {isMain && <Badge tone="gold">{t('shop.mainBadge')}</Badge>}
+          {pending && <Badge tone="yellow">{t('shop.pendingUpload')}</Badge>}
+        </div>
+      </div>
+
+      <div className="p-1.5 flex items-center justify-between gap-1 border-t border-white/10">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={busy || index === 0}
+            onClick={onMoveLeft}
+            aria-label={t('shop.moveLeft')}
+            title={t('shop.moveLeft')}
+            className="min-h-8 min-w-8 px-1.5 rounded bg-shaolin-black border border-white/10 text-gray-300 hover:border-shaolin-gold hover:text-white disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer text-xs"
+          >
+            <i className="fa-solid fa-arrow-left" />
+          </button>
+          <button
+            type="button"
+            disabled={busy || index >= total - 1}
+            onClick={onMoveRight}
+            aria-label={t('shop.moveRight')}
+            title={t('shop.moveRight')}
+            className="min-h-8 min-w-8 px-1.5 rounded bg-shaolin-black border border-white/10 text-gray-300 hover:border-shaolin-gold hover:text-white disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer text-xs"
+          >
+            <i className="fa-solid fa-arrow-right" />
+          </button>
+          {!isMain && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onMakeMain}
+              className="min-h-8 px-2 rounded bg-shaolin-black border border-white/10 text-[11px] font-medium text-shaolin-gold hover:border-shaolin-gold disabled:opacity-40 cursor-pointer"
+            >
+              {t('shop.makeMain')}
+            </button>
+          )}
+        </div>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onRemove}
+          aria-label={t('shop.removePhoto')}
+          title={t('shop.removePhoto')}
+          className="min-h-8 min-w-8 px-1.5 rounded text-red-400 hover:bg-red-500/15 disabled:opacity-40 cursor-pointer text-xs"
+        >
+          <i className="fa-solid fa-trash" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function ProductFormModal({ open, onClose, product, onSaved, onDeleted }) {
   const t = useT();
   const { lang } = useLang();
   const qc = useQueryClient();
-  const isEdit = Boolean(product);
+
+  const [savedProduct, setSavedProduct] = useState(product ?? null);
+  const isEdit = Boolean(savedProduct);
 
   const [nameEn, setNameEn] = useState(product?.name_en || '');
   const [nameBn, setNameBn] = useState(product?.name_bn || '');
@@ -72,72 +166,152 @@ function ProductFormModal({ open, onClose, product, onSaved, onDeleted }) {
   const [sellPrice, setSellPrice] = useState(product ? String(product.sell_price) : '0');
   const [stockQty, setStockQty] = useState(product ? String(product.stock_qty) : '0');
   const [lowStockAt, setLowStockAt] = useState(product ? String(product.low_stock_at) : '2');
-  const [imageBlob, setImageBlob] = useState(null);
-  const [imagePreview, setImagePreview] = useState('');
+  const [images, setImages] = useState(() => product?.images || []);
   const [processingImage, setProcessingImage] = useState(false);
+  const [galleryBusy, setGalleryBusy] = useState(false);
   const [imageError, setImageError] = useState('');
+  const [removeImageTarget, setRemoveImageTarget] = useState(null);
   const [errMsg, setErrMsg] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const { url: currentImageUrl, pending: imagePending } = useQueuedFile(
-    isEdit ? `/api/products/${product.id}/image` : null,
-    product?.image_url,
-  );
-  const displayImageUrl = imagePreview || currentImageUrl;
-
-  useEffect(() => {
-    return () => {
-      if (imagePreview && imagePreview.startsWith('blob:')) {
-        URL.revokeObjectURL(imagePreview);
-      }
+  function buildProductPayload(includeStock) {
+    const cost = Math.max(0, Math.round(Number(costPrice) || 0));
+    const sell = Math.max(0, Math.round(Number(sellPrice) || 0));
+    const lowAt = Math.max(0, Math.round(Number(lowStockAt) || 0));
+    const payload = {
+      name_en: nameEn.trim(),
+      name_bn: nameBn.trim() || undefined,
+      description: description.trim() || null,
+      in_shop: inShop,
+      cost_price: cost,
+      sell_price: sell,
+      low_stock_at: lowAt,
     };
-  }, [imagePreview]);
+    if (includeStock) {
+      payload.stock_qty = Math.max(0, Math.round(Number(stockQty) || 0));
+    }
+    return payload;
+  }
+
+  async function ensureProductCreated() {
+    if (savedProduct) return savedProduct;
+    if (!nameEn.trim()) {
+      setImageError(t('shop.enterNameFirst'));
+      return null;
+    }
+    const payload = { id: newId(), ...buildProductPayload(true) };
+    const res = await post('/products', payload);
+    const created = res?.product;
+    if (created) {
+      setSavedProduct(created);
+      invalidateMoneyQueries(qc, { productId: created.id });
+    }
+    return created;
+  }
 
   async function handleImagePick(e) {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
-    if (!file) return;
+    if (files.length === 0) return;
+
+    const remaining = MAX_PRODUCT_IMAGES - images.length;
+    if (remaining <= 0) {
+      setImageError(t('shop.maxPhotosReached'));
+      return;
+    }
+
     setImageError('');
     setProcessingImage(true);
     try {
-      const blob = await resizeImageToBlob(file, 800);
-      const preview = URL.createObjectURL(blob);
-      setImageBlob(blob);
-      setImagePreview(preview);
-    } catch {
-      setImageError(t('shop.imageError'));
+      const targetProd = await ensureProductCreated();
+      if (!targetProd) return;
+
+      const nextImages = [...images];
+      for (const file of files.slice(0, remaining)) {
+        const blob = await resizeImageToBlob(file, 1200, 0.85);
+        if (blob.size > MAX_PRODUCT_IMAGE_BYTES) {
+          setImageError(t('shop.imageTooLarge'));
+          continue;
+        }
+        const imgId = newId();
+        const res = await post(`/products/${targetProd.id}/images`, { id: imgId });
+        const upRes = await queueUpload(`/api/product-images/${imgId}/file`, blob);
+        if (upRes?.preview_url && upRes.preview_url.startsWith('blob:') && URL.revokeObjectURL) {
+          URL.revokeObjectURL(upRes.preview_url);
+        }
+        if (res?.image) {
+          nextImages.push(res.image);
+        }
+      }
+      setImages(nextImages);
+      invalidateMoneyQueries(qc, { productId: targetProd.id });
+    } catch (err) {
+      setImageError(err?.code ? getApiErrorMessage(err, t) : t('shop.imageError'));
     } finally {
       setProcessingImage(false);
     }
   }
 
-  function clearSelectedImage() {
-    setImageBlob(null);
-    setImagePreview('');
+  async function handleReorder(nextIds) {
+    if (!savedProduct || galleryBusy) return;
     setImageError('');
+    setGalleryBusy(true);
+    try {
+      const res = await put(`/products/${savedProduct.id}/images/order`, { ids: nextIds });
+      if (res?.product?.images) {
+        setImages(res.product.images);
+      }
+      invalidateMoneyQueries(qc, { productId: savedProduct.id });
+    } catch (err) {
+      setImageError(getApiErrorMessage(err, t));
+    } finally {
+      setGalleryBusy(false);
+    }
+  }
+
+  function moveImage(fromIdx, toIdx) {
+    if (toIdx < 0 || toIdx >= images.length || fromIdx === toIdx) return;
+    const next = images.slice();
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    handleReorder(next.map((im) => im.id));
+  }
+
+  async function handleRemoveConfirmed() {
+    if (!removeImageTarget || !savedProduct) return;
+    const targetId = removeImageTarget.id;
+    setGalleryBusy(true);
+    setImageError('');
+    try {
+      await del(`/product-images/${targetId}`);
+      setImages((prev) => prev.filter((im) => im.id !== targetId));
+      setRemoveImageTarget(null);
+      invalidateMoneyQueries(qc, { productId: savedProduct.id });
+    } catch (err) {
+      setRemoveImageTarget(null);
+      setImageError(getApiErrorMessage(err, t));
+    } finally {
+      setGalleryBusy(false);
+    }
   }
 
   const saveMut = useMutation({
     mutationFn: async (payload) => {
-      const res = isEdit
-        ? await put(`/products/${product.id}`, payload)
-        : await post('/products', payload);
-      const savedId = res?.product?.id ?? product?.id;
-      if (imageBlob && savedId) {
-        await queueUpload(`/api/products/${savedId}/image`, imageBlob);
+      if (savedProduct) {
+        return put(`/products/${savedProduct.id}`, payload);
       }
-      return res;
+      return post('/products', { id: newId(), ...payload });
     },
     onSuccess: () => {
-      invalidateMoneyQueries(qc, { productId: product?.id });
-      onSaved?.(isEdit ? t('money.updated') : t('money.created'));
+      invalidateMoneyQueries(qc, { productId: savedProduct?.id });
+      onSaved?.(product ? t('money.updated') : t('money.created'));
       onClose();
     },
     onError: (err) => setErrMsg(getApiErrorMessage(err, t)),
   });
 
   const deleteMut = useMutation({
-    mutationFn: () => del(`/products/${product.id}`),
+    mutationFn: () => del(`/products/${savedProduct.id}`),
     onSuccess: () => {
       invalidateMoneyQueries(qc);
       onDeleted?.();
@@ -152,24 +326,8 @@ function ProductFormModal({ open, onClose, product, onSaved, onDeleted }) {
   function handleSubmit(e) {
     e.preventDefault();
     setErrMsg('');
-    if (!nameEn.trim() || processingImage) return;
-    const cost = Math.max(0, Math.round(Number(costPrice) || 0));
-    const sell = Math.max(0, Math.round(Number(sellPrice) || 0));
-    const lowAt = Math.max(0, Math.round(Number(lowStockAt) || 0));
-
-    const payload = {
-      name_en: nameEn.trim(),
-      name_bn: nameBn.trim() || undefined,
-      description: description.trim() || null,
-      in_shop: inShop,
-      cost_price: cost,
-      sell_price: sell,
-      low_stock_at: lowAt,
-    };
-    if (!isEdit) {
-      payload.stock_qty = Math.round(Number(stockQty) || 0);
-    }
-    saveMut.mutate(payload);
+    if (!nameEn.trim() || processingImage || galleryBusy) return;
+    saveMut.mutate(buildProductPayload(!isEdit));
   }
 
   return (
@@ -177,14 +335,14 @@ function ProductFormModal({ open, onClose, product, onSaved, onDeleted }) {
       <Modal
         open={open}
         onClose={onClose}
-        title={isEdit ? t('products.editProduct') : t('products.addProduct')}
+        title={product ? t('products.editProduct') : t('products.addProduct')}
         footer={
           <div className="flex items-center justify-between w-full gap-2">
             {isEdit ? (
               <Button
                 variant="danger"
                 onClick={() => setConfirmDelete(true)}
-                disabled={saveMut.isPending || deleteMut.isPending}
+                disabled={saveMut.isPending || deleteMut.isPending || processingImage || galleryBusy}
               >
                 <i className="fa-solid fa-trash" />
                 {t('common.delete')}
@@ -200,7 +358,7 @@ function ProductFormModal({ open, onClose, product, onSaved, onDeleted }) {
                 type="submit"
                 form="product-form"
                 loading={saveMut.isPending}
-                disabled={processingImage}
+                disabled={processingImage || galleryBusy}
               >
                 {t('common.save')}
               </Button>
@@ -209,28 +367,37 @@ function ProductFormModal({ open, onClose, product, onSaved, onDeleted }) {
         }
       >
         <form id="product-form" onSubmit={handleSubmit} className="space-y-4">
-          <div className="flex items-start gap-3 p-3 rounded-lg bg-shaolin-black border border-white/10">
-            {displayImageUrl ? (
-              <img
-                src={displayImageUrl}
-                alt={nameEn || t('shop.image')}
-                className="w-16 h-16 rounded-lg object-cover border border-white/15 shrink-0"
-              />
+          <div className="p-3 rounded-lg bg-shaolin-black border border-white/10 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium text-gray-200">{t('shop.photos')}</span>
+              <span className="text-xs text-gray-400 tabular-nums">
+                {images.length}/{MAX_PRODUCT_IMAGES}
+              </span>
+            </div>
+
+            {images.length > 0 ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {images.map((img, idx) => (
+                  <GalleryTile
+                    key={img.id}
+                    image={img}
+                    index={idx}
+                    total={images.length}
+                    busy={processingImage || galleryBusy}
+                    onMoveLeft={() => moveImage(idx, idx - 1)}
+                    onMoveRight={() => moveImage(idx, idx + 1)}
+                    onMakeMain={() => moveImage(idx, 0)}
+                    onRemove={() => setRemoveImageTarget(img)}
+                  />
+                ))}
+              </div>
             ) : (
-              <div
-                className="w-16 h-16 rounded-lg bg-shaolin-dark border border-white/10 text-gray-500 flex items-center justify-center shrink-0"
-                aria-hidden="true"
-              >
-                <i className="fa-solid fa-image text-xl" />
-              </div>
+              <p className="text-xs text-gray-400">
+                {isEdit ? t('common.noData') : t('shop.newProductPhotoHint')}
+              </p>
             )}
-            <div className="flex-1 min-w-0 space-y-2">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-sm font-medium text-gray-200">{t('shop.image')}</span>
-                {!imageBlob && imagePending && (
-                  <Badge tone="yellow">{t('shop.pendingUpload')}</Badge>
-                )}
-              </div>
+
+            {images.length < MAX_PRODUCT_IMAGES && (
               <div className="flex flex-wrap gap-2">
                 <label className="inline-flex items-center justify-center gap-1.5 min-h-11 px-3 py-2 rounded-lg text-xs sm:text-sm bg-shaolin-dark border border-white/15 text-white hover:border-shaolin-gold cursor-pointer">
                   <i className="fa-solid fa-image" />
@@ -238,6 +405,8 @@ function ProductFormModal({ open, onClose, product, onSaved, onDeleted }) {
                   <input
                     type="file"
                     accept="image/*"
+                    multiple
+                    disabled={processingImage || galleryBusy}
                     onChange={handleImagePick}
                     className="sr-only"
                   />
@@ -249,21 +418,18 @@ function ProductFormModal({ open, onClose, product, onSaved, onDeleted }) {
                     type="file"
                     accept="image/*"
                     capture="environment"
+                    disabled={processingImage || galleryBusy}
                     onChange={handleImagePick}
                     className="sr-only"
                   />
                 </label>
-                {imageBlob && (
-                  <Button variant="ghost" onClick={clearSelectedImage} className="text-xs px-2.5">
-                    {t('shop.clearSelectedImage')}
-                  </Button>
-                )}
               </div>
-              {processingImage && (
-                <p className="text-xs text-shaolin-gold">{t('shop.imageProcessing')}</p>
-              )}
-              {imageError && <p className="text-xs text-red-400">{imageError}</p>}
-            </div>
+            )}
+
+            {processingImage && (
+              <p className="text-xs text-shaolin-gold">{t('shop.imageProcessing')}</p>
+            )}
+            {imageError && <p className="text-xs text-red-400">{imageError}</p>}
           </div>
 
           <Field label={t('products.nameEn')}>
@@ -356,12 +522,23 @@ function ProductFormModal({ open, onClose, product, onSaved, onDeleted }) {
           onClose={() => setConfirmDelete(false)}
           onConfirm={() => deleteMut.mutate()}
           title={t('products.deleteProduct')}
-          message={t('products.deleteProductConfirm', { name: productName(product, lang) })}
+          message={t('products.deleteProductConfirm', { name: productName(savedProduct, lang) })}
           confirmLabel={t('common.delete')}
           cancelLabel={t('common.cancel')}
           loading={deleteMut.isPending}
         />
       )}
+
+      <ConfirmDialog
+        open={Boolean(removeImageTarget)}
+        onClose={() => setRemoveImageTarget(null)}
+        onConfirm={handleRemoveConfirmed}
+        title={t('shop.removePhotoTitle')}
+        message={t('shop.removePhotoMessage')}
+        confirmLabel={t('common.delete')}
+        cancelLabel={t('common.cancel')}
+        loading={galleryBusy}
+      />
     </>
   );
 }
@@ -665,9 +842,9 @@ export function NewSaleModal({ open, onClose, products, initial, onSaved, onCrea
 
   const saleMut = useMutation({
     mutationFn: (payload) => post('/sales', payload),
-    onSuccess: (res) => {
+    onSuccess: (res, variables) => {
       invalidateMoneyQueries(qc, { partyId: buyerMode === 'party' ? partyId : undefined });
-      onSaved?.(res?.sale);
+      onSaved?.(res?.sale, { method: variables.method, date: variables.date });
       onCreated?.(res?.sale);
       onClose();
     },

@@ -43,6 +43,7 @@ describe('products and sales routes', () => {
       env.DB.prepare('DELETE FROM charge'),
       env.DB.prepare('DELETE FROM txn'),
       env.DB.prepare('DELETE FROM sale'),
+      env.DB.prepare('DELETE FROM product_image'),
       env.DB.prepare('DELETE FROM product'),
       env.DB.prepare('DELETE FROM fee_pause'),
       env.DB.prepare('DELETE FROM party'),
@@ -213,7 +214,7 @@ describe('products and sales routes', () => {
     expect(inactiveList.items[0]).toMatchObject({ id: product.id, active: false });
   });
 
-  it('handles description, in_shop, image upload/replace/validation, and R2 cleanup on delete vs archive', async () => {
+  it('handles description, in_shop, images array, and keeps R2 objects when hard-deleting a product', async () => {
     const createRes = await api('/products', {
       method: 'POST',
       body: JSON.stringify({
@@ -232,103 +233,49 @@ describe('products and sales routes', () => {
         description: string | null;
         in_shop: boolean;
         image_url: string | null;
+        images: unknown[];
       };
     };
     expect(product.description).toBe('Foam practice nunchaku');
     expect(product.in_shop).toBe(true);
     expect(product.image_url).toBeNull();
+    expect(product.images).toEqual([]);
 
-    // PNG upload ok
+    // Legacy PUT /products/:id/image is gone: raw bodies are no longer accepted there (415).
     const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
-    const up1 = await api(`/products/${product.id}/image`, {
+    const legacyRes = await api(`/products/${product.id}/image`, {
       method: 'PUT',
       headers: { 'Content-Type': 'image/png' },
       body: pngBytes,
     });
-    expect(up1.status).toBe(200);
-    const up1Body = (await up1.json()) as { product: { image_url: string | null } };
-    expect(up1Body.product.image_url).toMatch(/^\/api\/shop\/image\/products\//);
-    const key1 = up1Body.product.image_url!.replace('/api/shop/image/', '');
-    expect(await env.PHOTOS.get(key1)).not.toBeNull();
+    expect(legacyRes.status).toBe(415);
 
-    // Replace with JPEG deletes old object
-    const jpgBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 9, 8]);
-    const up2 = await api(`/products/${product.id}/image`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'image/jpeg' },
-      body: jpgBytes,
+    // Add image via gallery API and upload file
+    const imgCreate = await api(`/products/${product.id}/images`, {
+      method: 'POST',
+      body: JSON.stringify({}),
     });
-    expect(up2.status).toBe(200);
-    const up2Body = (await up2.json()) as { product: { image_url: string | null } };
-    expect(up2Body.product.image_url).not.toBe(up1Body.product.image_url);
-    const key2 = up2Body.product.image_url!.replace('/api/shop/image/', '');
-    expect(await env.PHOTOS.get(key1)).toBeNull();
-    expect(await env.PHOTOS.get(key2)).not.toBeNull();
+    expect(imgCreate.status).toBe(201);
+    const { image } = (await imgCreate.json()) as { image: { id: number } };
 
-    // Unsupported image type (gif) -> 415
-    const badType = await api(`/products/${product.id}/image`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'image/gif' },
-      body: jpgBytes,
-    });
-    expect(badType.status).toBe(415);
-    expect(await badType.json()).toEqual({ error: 'unsupported_media_type' });
-
-    // Empty body -> 400 validation
-    const emptyRes = await api(`/products/${product.id}/image`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'image/png' },
-      body: new Uint8Array(0),
-    });
-    expect(emptyRes.status).toBe(400);
-    expect(await emptyRes.json()).toMatchObject({ error: 'validation' });
-
-    // > 2 MB -> 400 file_too_large
-    const oversized = new Uint8Array(2 * 1024 * 1024 + 1);
-    const tooBig = await api(`/products/${product.id}/image`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'image/png' },
-      body: oversized,
-    });
-    expect(tooBig.status).toBe(400);
-    expect(await tooBig.json()).toEqual({ error: 'file_too_large' });
-
-    // Missing product -> 404
-    const missing = await api('/products/999999999/image', {
+    const up = await api(`/product-images/${image.id}/file`, {
       method: 'PUT',
       headers: { 'Content-Type': 'image/png' },
       body: pngBytes,
     });
-    expect(missing.status).toBe(404);
+    expect(up.status).toBe(200);
+    const { image: uploaded } = (await up.json()) as { image: { url: string } };
+    const r2Key = uploaded.url.replace('/api/shop/image/', '');
+    expect(await env.PHOTOS.get(r2Key)).not.toBeNull();
 
-    // Hard-delete removes R2 image
+    // Hard-delete removes product + product_image rows, but keeps R2 object
     const delHard = await api(`/products/${product.id}`, { method: 'DELETE' });
     expect(delHard.status).toBe(200);
-    expect(await env.PHOTOS.get(key2)).toBeNull();
-
-    // Archive (product with stock move) keeps R2 image
-    const p2Res = await api('/products', {
-      method: 'POST',
-      body: JSON.stringify({
-        name_en: 'Archived Sword',
-        cost_price: 500,
-        sell_price: 1000,
-        stock_qty: 1,
-      }),
-    });
-    const { product: p2 } = (await p2Res.json()) as { product: { id: number } };
-    const p2Up = await api(`/products/${p2.id}/image`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'image/webp' },
-      body: pngBytes,
-    });
-    const p2Body = (await p2Up.json()) as { product: { image_url: string } };
-    const p2Key = p2Body.product.image_url.replace('/api/shop/image/', '');
-    await api(`/products/${p2.id}/stock`, {
-      method: 'POST',
-      body: JSON.stringify({ date: '2026-05-05', qty: 1, reason: 'adjust' }),
-    });
-    await api(`/products/${p2.id}`, { method: 'DELETE' });
-    expect(await env.PHOTOS.get(p2Key)).not.toBeNull();
+    const remainingImgs = await env.DB
+      .prepare('SELECT id FROM product_image WHERE product_id = ?')
+      .bind(product.id)
+      .all();
+    expect(remainingImgs.results).toHaveLength(0);
+    expect(await env.PHOTOS.get(r2Key)).not.toBeNull();
   });
 });

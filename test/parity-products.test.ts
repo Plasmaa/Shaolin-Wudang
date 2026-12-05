@@ -12,6 +12,7 @@ async function clearData() {
     env.DB.prepare('DELETE FROM charge'),
     env.DB.prepare('DELETE FROM txn'),
     env.DB.prepare('DELETE FROM sale'),
+    env.DB.prepare('DELETE FROM product_image'),
     env.DB.prepare('DELETE FROM product'),
     env.DB.prepare('DELETE FROM attendance'),
     env.DB.prepare('DELETE FROM belt_promotion'),

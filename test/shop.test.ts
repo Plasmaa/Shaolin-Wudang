@@ -55,7 +55,11 @@ describe('public shop routes', () => {
       env.DB.prepare('DELETE FROM charge'),
       env.DB.prepare('DELETE FROM txn'),
       env.DB.prepare('DELETE FROM sale'),
+      env.DB.prepare('DELETE FROM product_image'),
       env.DB.prepare('DELETE FROM product'),
+      env.DB.prepare(
+        "INSERT OR REPLACE INTO setting (key, value) VALUES ('delivery_charge_inside_dhaka', '80'), ('delivery_charge_outside_dhaka', '140')",
+      ),
     ]);
   });
 
@@ -86,7 +90,12 @@ describe('public shop routes', () => {
       }),
     });
     const { product: pAlpha } = (await pAlphaRes.json()) as { product: { id: number } };
-    await adminApi(`/products/${pAlpha.id}/image`, {
+    const alphaImgRes = await adminApi(`/products/${pAlpha.id}/images`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    const { image: alphaImg } = (await alphaImgRes.json()) as { image: { id: number } };
+    await adminApi(`/product-images/${alphaImg.id}/file`, {
       method: 'PUT',
       headers: { 'Content-Type': 'image/png' },
       body: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2]),
@@ -165,25 +174,30 @@ describe('public shop routes', () => {
       }),
     });
     const { product } = (await prodRes.json()) as { product: { id: number } };
-    const upRes = await adminApi(`/products/${product.id}/image`, {
+    const imgRes = await adminApi(`/products/${product.id}/images`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    const { image } = (await imgRes.json()) as { image: { id: number } };
+    const upRes = await adminApi(`/product-images/${image.id}/file`, {
       method: 'PUT',
       headers: { 'Content-Type': 'image/png' },
       body: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 7, 8]),
     });
-    const { product: updated } = (await upRes.json()) as { product: { image_url: string } };
+    const { image: uploaded } = (await upRes.json()) as { image: { url: string } };
 
     // Put a non-product object directly in R2 to ensure prefix guard blocks it
     await env.PHOTOS.put('students/secret.png', new Uint8Array([1, 2, 3]), {
       httpMetadata: { contentType: 'image/png' },
     });
 
-    const okGet = await SELF.fetch(`https://example.com${updated.image_url}`);
+    const okGet = await SELF.fetch(`https://example.com${uploaded.url}`);
     expect(okGet.status).toBe(200);
     expect(okGet.headers.get('content-type')).toBe('image/png');
     expect(okGet.headers.get('cache-control')).toBe('public, max-age=86400');
     expect(okGet.headers.get('x-content-type-options')).toBe('nosniff');
 
-    const okHead = await SELF.fetch(`https://example.com${updated.image_url}`, { method: 'HEAD' });
+    const okHead = await SELF.fetch(`https://example.com${uploaded.url}`, { method: 'HEAD' });
     expect(okHead.status).toBe(200);
     expect(okHead.headers.get('content-type')).toBe('image/png');
     expect(okHead.headers.get('x-content-type-options')).toBe('nosniff');
@@ -193,6 +207,106 @@ describe('public shop routes', () => {
 
     const traversal = await publicApi('/shop/image/products/../students/secret.png');
     expect(traversal.status).toBe(404);
+  });
+
+  it('serves GET /shop/products/:id with ordered uploaded images, hides private/inactive, and leaks no cost/stock', async () => {
+    const prodRes = await adminApi('/products', {
+      method: 'POST',
+      body: JSON.stringify({
+        name_en: 'Kung-Fu Gi',
+        name_bn: 'পোশাক',
+        description: 'Line 1\nLine 2',
+        in_shop: true,
+        cost_price: 500,
+        sell_price: 1200,
+        stock_qty: 7,
+      }),
+    });
+    const { product } = (await prodRes.json()) as { product: { id: number } };
+
+    // Add 3 image slots: first has no file, second and third uploaded, then reorder [3rd, 1st, 2nd]
+    const i1 = ((await (await adminApi(`/products/${product.id}/images`, { method: 'POST', body: '{}' })).json()) as { image: { id: number } }).image.id;
+    const i2 = ((await (await adminApi(`/products/${product.id}/images`, { method: 'POST', body: '{}' })).json()) as { image: { id: number } }).image.id;
+    const i3 = ((await (await adminApi(`/products/${product.id}/images`, { method: 'POST', body: '{}' })).json()) as { image: { id: number } }).image.id;
+
+    const u2 = ((await (await adminApi(`/product-images/${i2}/file`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'image/png' },
+      body: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1]),
+    })).json()) as { image: { url: string } }).image.url;
+    const u3 = ((await (await adminApi(`/product-images/${i3}/file`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'image/jpeg' },
+      body: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]),
+    })).json()) as { image: { url: string } }).image.url;
+
+    await adminApi(`/products/${product.id}/images/order`, {
+      method: 'PUT',
+      body: JSON.stringify({ ids: [i3, i1, i2] }),
+    });
+
+    const detailRes = await publicApi(`/shop/products/${product.id}`);
+    expect(detailRes.status).toBe(200);
+    const detail = (await detailRes.json()) as { product: Record<string, unknown> };
+    expect(detail.product).toEqual({
+      id: product.id,
+      name_en: 'Kung-Fu Gi',
+      name_bn: 'পোশাক',
+      description: 'Line 1\nLine 2',
+      sell_price: 1200,
+      in_stock: true,
+      image_url: u3,
+      images: [u3, u2],
+    });
+    expect(detail.product).not.toHaveProperty('cost_price');
+    expect(detail.product).not.toHaveProperty('stock_qty');
+    expect(detail.product).not.toHaveProperty('low_stock_at');
+
+    // Hidden product -> 404
+    const hiddenRes = await adminApi('/products', {
+      method: 'POST',
+      body: JSON.stringify({
+        name_en: 'Secret Gear',
+        in_shop: false,
+        cost_price: 100,
+        sell_price: 200,
+        stock_qty: 5,
+      }),
+    });
+    const { product: hidden } = (await hiddenRes.json()) as { product: { id: number } };
+    expect((await publicApi(`/shop/products/${hidden.id}`)).status).toBe(404);
+
+    // Inactive product -> 404
+    await adminApi(`/products/${product.id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ active: false }),
+    });
+    expect((await publicApi(`/shop/products/${product.id}`)).status).toBe(404);
+    expect((await publicApi('/shop/products/999999999')).status).toBe(404);
+    expect((await publicApi('/shop/products/bad')).status).toBe(404);
+  });
+
+  it('serves GET /shop/config with delivery charges and Cache-Control header', async () => {
+    const res1 = await publicApi('/shop/config');
+    expect(res1.status).toBe(200);
+    expect(res1.headers.get('cache-control')).toBe('public, max-age=60');
+    expect(await res1.json()).toEqual({
+      delivery: { inside_dhaka: 80, outside_dhaka: 140 },
+    });
+
+    await adminApi('/settings', {
+      method: 'PUT',
+      body: JSON.stringify({
+        delivery_charge_inside_dhaka: '100',
+        delivery_charge_outside_dhaka: '160',
+      }),
+    });
+
+    const res2 = await publicApi('/shop/config');
+    expect(res2.status).toBe(200);
+    expect(await res2.json()).toEqual({
+      delivery: { inside_dhaka: 100, outside_dhaka: 160 },
+    });
   });
 
   it('creates pickup & delivery orders, normalizes phones, uses DB prices, merges duplicates, and leaves stock untouched', async () => {
@@ -219,7 +333,7 @@ describe('public shop routes', () => {
     const { product: p1 } = (await p1Res.json()) as { product: { id: number } };
     const { product: p2 } = (await p2Res.json()) as { product: { id: number } };
 
-    // Delivery requires non-empty address
+    // Delivery requires non-empty address and valid delivery_zone
     const missingAddr = await publicApi('/shop/orders', {
       method: 'POST',
       headers: { 'CF-Connecting-IP': '198.51.100.1' },
@@ -227,11 +341,25 @@ describe('public shop routes', () => {
         customer_name: 'Tariq',
         phone: '01712345678',
         fulfillment: 'delivery',
+        delivery_zone: 'inside_dhaka',
         address: '   ',
         items: [{ product_id: p1.id, qty: 1 }],
       }),
     });
     expect(missingAddr.status).toBe(400);
+
+    const missingZone = await publicApi('/shop/orders', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.1' },
+      body: JSON.stringify({
+        customer_name: 'Tariq',
+        phone: '01712345678',
+        fulfillment: 'delivery',
+        address: 'Dhanmondi, Dhaka',
+        items: [{ product_id: p1.id, qty: 1 }],
+      }),
+    });
+    expect(missingZone.status).toBe(400);
 
     // Invalid BD phones rejected
     for (const badPhone of ['01212345678', '0171234567', '+881712345678', '12345']) {
@@ -248,7 +376,7 @@ describe('public shop routes', () => {
       expect(bad.status).toBe(400);
     }
 
-    // Pickup ignores address, accepts +880 with spaces/dashes, merges duplicate items, ignores client unit_price
+    // Pickup ignores address & delivery_zone, accepts +880 with spaces/dashes, merges duplicate items, ignores client unit_price
     const pickupRes = await publicApi('/shop/orders', {
       method: 'POST',
       headers: { 'CF-Connecting-IP': '198.51.100.2' },
@@ -256,6 +384,8 @@ describe('public shop routes', () => {
         customer_name: '  Amina Rahman  ',
         phone: '+880 1812-345678',
         fulfillment: 'pickup',
+        delivery_zone: 'outside_dhaka',
+        delivery_charge: 9999,
         address: 'Should be ignored',
         note: ' Evening pickup ',
         items: [
@@ -266,9 +396,15 @@ describe('public shop routes', () => {
       }),
     });
     expect(pickupRes.status).toBe(201);
-    const pickupJson = (await pickupRes.json()) as { order: { id: number; total: number } };
-    // 3 * 1000 + 2 * 250 = 3500
-    expect(pickupJson.order.total).toBe(3500);
+    const pickupJson = (await pickupRes.json()) as {
+      order: { id: number; subtotal: number; delivery_charge: number; total: number };
+    };
+    // 3 * 1000 + 2 * 250 = 3500, delivery 0
+    expect(pickupJson.order).toMatchObject({
+      subtotal: 3500,
+      delivery_charge: 0,
+      total: 3500,
+    });
     expect(pickupJson.order.id).toBeGreaterThan(0);
 
     const savedOrder = await env.DB
@@ -280,10 +416,14 @@ describe('public shop routes', () => {
       customer_name: 'Amina Rahman',
       phone: '01812345678',
       fulfillment: 'pickup',
+      delivery_zone: null,
+      delivery_charge: 0,
+      subtotal: 3500,
       address: null,
       note: 'Evening pickup',
       total: 3500,
       sale_id: null,
+      delivery_txn_id: null,
     });
 
     const savedItems = await env.DB
@@ -311,7 +451,7 @@ describe('public shop routes', () => {
       .first<{ stock_qty: number }>();
     expect(p1Db?.stock_qty).toBe(5);
 
-    // Delivery with 8801XXXXXXXXX phone format
+    // Delivery inside Dhaka with 8801XXXXXXXXX phone format; client cannot override delivery_charge
     const deliveryRes = await publicApi('/shop/orders', {
       method: 'POST',
       headers: { 'CF-Connecting-IP': '198.51.100.3' },
@@ -319,21 +459,55 @@ describe('public shop routes', () => {
         customer_name: 'Kamal',
         phone: '8801912345678',
         fulfillment: 'delivery',
+        delivery_zone: 'inside_dhaka',
+        delivery_charge: 0,
+        subtotal: 1,
+        total: 1,
         address: 'House 12, Road 4, Dhanmondi',
         items: [{ product_id: p2.id, qty: 1 }],
       }),
     });
     expect(deliveryRes.status).toBe(201);
-    const deliveryJson = (await deliveryRes.json()) as { order: { id: number; total: number } };
-    expect(deliveryJson.order.total).toBe(250);
+    const deliveryJson = (await deliveryRes.json()) as {
+      order: { id: number; subtotal: number; delivery_charge: number; total: number };
+    };
+    expect(deliveryJson.order).toMatchObject({
+      subtotal: 250,
+      delivery_charge: 80,
+      total: 330,
+    });
     const deliveryDb = await env.DB
-      .prepare('SELECT phone, fulfillment, address FROM shop_order WHERE id = ?')
+      .prepare(
+        'SELECT phone, fulfillment, delivery_zone, delivery_charge, subtotal, total, address FROM shop_order WHERE id = ?',
+      )
       .bind(deliveryJson.order.id)
       .first<Record<string, unknown>>();
     expect(deliveryDb).toEqual({
       phone: '01912345678',
       fulfillment: 'delivery',
+      delivery_zone: 'inside_dhaka',
+      delivery_charge: 80,
+      subtotal: 250,
+      total: 330,
       address: 'House 12, Road 4, Dhanmondi',
+    });
+
+    // Delivery outside Dhaka uses setting
+    const outsideRes = await publicApi('/shop/orders', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.9' },
+      body: JSON.stringify({
+        customer_name: 'Jamal',
+        phone: '01612345678',
+        fulfillment: 'delivery',
+        delivery_zone: 'outside_dhaka',
+        address: 'Sylhet',
+        items: [{ product_id: p2.id, qty: 2 }],
+      }),
+    });
+    expect(outsideRes.status).toBe(201);
+    expect(await outsideRes.json()).toMatchObject({
+      order: { subtotal: 500, delivery_charge: 140, total: 640 },
     });
   });
 
@@ -409,7 +583,7 @@ describe('public shop routes', () => {
       }),
     });
     expect(res.status).toBe(201);
-    expect(await res.json()).toEqual({ order: { id: 0, total: 0 } });
+    expect(await res.json()).toEqual({ order: { id: 0, subtotal: 0, delivery_charge: 0, total: 0 } });
 
     const orderCount = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM shop_order').first<{ cnt: number }>();
     const attemptCount = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM order_attempt').first<{ cnt: number }>();

@@ -12,6 +12,7 @@ const updateOrderSchema = z
   .object({
     status: z.enum(ORDER_STATUSES),
     sale_id: clientIdSchema.nullable().optional(),
+    delivery_txn_id: clientIdSchema.nullable().optional(),
   })
   .superRefine((val, ctx) => {
     if (val.sale_id != null && val.status !== 'completed') {
@@ -19,6 +20,13 @@ const updateOrderSchema = z
         code: z.ZodIssueCode.custom,
         path: ['sale_id'],
         message: 'sale_id is only allowed when status is completed',
+      });
+    }
+    if (val.delivery_txn_id != null && val.status !== 'completed') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['delivery_txn_id'],
+        message: 'delivery_txn_id is only allowed when status is completed',
       });
     }
   });
@@ -29,10 +37,14 @@ interface ShopOrderRow {
   customer_name: string;
   phone: string;
   fulfillment: 'delivery' | 'pickup';
+  delivery_zone: 'inside_dhaka' | 'outside_dhaka' | null;
+  delivery_charge: number;
+  subtotal: number;
   address: string | null;
   note: string | null;
   total: number;
   sale_id: number | null;
+  delivery_txn_id: number | null;
   created_at: string;
 }
 
@@ -94,10 +106,14 @@ function toOrder(
     customer_name: row.customer_name,
     phone: row.phone,
     fulfillment: row.fulfillment,
+    delivery_zone: row.delivery_zone,
+    delivery_charge: row.delivery_charge,
+    subtotal: row.subtotal,
     address: row.address,
     note: row.note,
     total: row.total,
     sale_id: row.sale_id,
+    delivery_txn_id: row.delivery_txn_id,
     created_at: row.created_at,
     items,
   };
@@ -117,7 +133,7 @@ r.get('/orders', async (c) => {
   const [{ results: orders }, { results: countRows }] = await Promise.all([
     db
       .prepare(
-        `SELECT id, status, customer_name, phone, fulfillment, address, note, total, sale_id, created_at
+        `SELECT id, status, customer_name, phone, fulfillment, delivery_zone, delivery_charge, subtotal, address, note, total, sale_id, delivery_txn_id, created_at
          FROM shop_order
          ${where}
          ORDER BY created_at DESC, id DESC`,
@@ -159,7 +175,7 @@ r.put('/orders/:id', async (c) => {
 
   const existing = await db
     .prepare(
-      `SELECT id, status, customer_name, phone, fulfillment, address, note, total, sale_id, created_at
+      `SELECT id, status, customer_name, phone, fulfillment, delivery_zone, delivery_charge, subtotal, address, note, total, sale_id, delivery_txn_id, created_at
        FROM shop_order
        WHERE id = ?`,
     )
@@ -174,18 +190,25 @@ r.put('/orders/:id', async (c) => {
         : existing.sale_id
       : null;
 
+  const nextDeliveryTxnId =
+    body.status === 'completed'
+      ? body.delivery_txn_id !== undefined
+        ? body.delivery_txn_id
+        : existing.delivery_txn_id
+      : null;
+
   await db
     .prepare(
       `UPDATE shop_order
-       SET status = ?, sale_id = ?, updated_at = datetime('now')
+       SET status = ?, sale_id = ?, delivery_txn_id = ?, updated_at = datetime('now')
        WHERE id = ?`,
     )
-    .bind(body.status, nextSaleId, id)
+    .bind(body.status, nextSaleId, nextDeliveryTxnId, id)
     .run();
 
   const updated = await db
     .prepare(
-      `SELECT id, status, customer_name, phone, fulfillment, address, note, total, sale_id, created_at
+      `SELECT id, status, customer_name, phone, fulfillment, delivery_zone, delivery_charge, subtotal, address, note, total, sale_id, delivery_txn_id, created_at
        FROM shop_order
        WHERE id = ?`,
     )

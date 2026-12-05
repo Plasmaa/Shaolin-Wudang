@@ -88,14 +88,28 @@ function normalizeNullable(val) {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function toProduct(row) {
+function formatProductImage(row) {
+  return {
+    id: row.id,
+    url: row.file_key ? `/api/shop/image/${row.file_key}` : null,
+    sort_order: row.sort_order,
+  };
+}
+
+export function toProduct(row, imageRows = []) {
+  const sorted = imageRows
+    .slice()
+    .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+  const images = sorted.map(formatProductImage);
+  const imageUrl = images.find((im) => im.url !== null)?.url ?? null;
   return {
     id: row.id,
     name_en: row.name_en,
     name_bn: row.name_bn ?? null,
     description: row.description ?? null,
     in_shop: Boolean(row.in_shop),
-    image_url: row.image_key ? `/api/shop/image/${row.image_key}` : null,
+    image_url: imageUrl,
+    images,
     cost_price: row.cost_price,
     sell_price: row.sell_price,
     stock_qty: row.stock_qty,
@@ -103,6 +117,13 @@ function toProduct(row) {
     active: Boolean(row.active),
     low_stock: row.stock_qty <= row.low_stock_at,
   };
+}
+
+export async function loadProductWithImages(db, id) {
+  const row = await db.product.get(id);
+  if (!row) return null;
+  const imageRows = await db.product_image.where('product_id').equals(id).toArray();
+  return toProduct(row, imageRows);
 }
 
 async function hydrateSales(db, sales) {
@@ -177,17 +198,29 @@ async function listProducts({ query, db }) {
   else if (activeFilter === '0') rows = rows.filter((p) => p.active === 0);
 
   rows.sort((a, b) => compareAsc(a.name_en, b.name_en) || a.id - b.id);
-  return { items: rows.map(toProduct) };
+  const productIds = rows.map((p) => p.id);
+  const imageRows =
+    productIds.length > 0 ? await db.product_image.where('product_id').anyOf(productIds).toArray() : [];
+  const imagesByProduct = new Map();
+  for (const im of imageRows) {
+    let list = imagesByProduct.get(im.product_id);
+    if (!list) {
+      list = [];
+      imagesByProduct.set(im.product_id, list);
+    }
+    list.push(im);
+  }
+  return { items: rows.map((p) => toProduct(p, imagesByProduct.get(p.id) ?? [])) };
 }
 
 async function createProduct({ body: rawBody, db, ctx }) {
   const body = parseZod(createProductSchema, rawBody);
 
-  return db.transaction('rw', [db.product, db.outbox], async () => {
+  return db.transaction('rw', [db.product, db.product_image, db.outbox], async () => {
     if (body.id !== undefined) {
-      const existing = await db.product.get(body.id);
+      const existing = await loadProductWithImages(db, body.id);
       if (existing) {
-        return { product: toProduct(existing) };
+        return { product: existing };
       }
     }
 
@@ -208,7 +241,7 @@ async function createProduct({ body: rawBody, db, ctx }) {
     };
     await db.product.add(row);
     await ctx.enqueue('POST', '/products', { ...body, id });
-    return { product: toProduct(row) };
+    return { product: toProduct(row, []) };
   });
 }
 
@@ -218,7 +251,7 @@ async function updateProduct({ params, body: rawBody, db, ctx }) {
 
   const body = parseZod(updateProductSchema, rawBody);
 
-  return db.transaction('rw', [db.product, db.outbox], async () => {
+  return db.transaction('rw', [db.product, db.product_image, db.outbox], async () => {
     const existing = await db.product.get(id);
     if (!existing) throw new ApiError(404, 'not_found');
 
@@ -238,7 +271,8 @@ async function updateProduct({ params, body: rawBody, db, ctx }) {
     };
     await db.product.put(updated);
     await ctx.enqueue('PUT', `/products/${id}`, body);
-    return { product: toProduct(updated) };
+    const product = await loadProductWithImages(db, id);
+    return { product };
   });
 }
 
@@ -248,7 +282,7 @@ async function deleteProduct({ params, db, ctx }) {
 
   return db.transaction(
     'rw',
-    [db.product, db.stock_move, db.sale_item, db.outbox],
+    [db.product, db.product_image, db.stock_move, db.sale_item, db.outbox],
     async () => {
       const existing = await db.product.get(id);
       if (!existing) throw new ApiError(404, 'not_found');
@@ -261,6 +295,7 @@ async function deleteProduct({ params, db, ctx }) {
       if (hasMoves || hasSales) {
         await db.product.update(id, { active: 0 });
       } else {
+        await db.product_image.where('product_id').equals(id).delete();
         await db.product.delete(id);
       }
       await ctx.enqueue('DELETE', `/products/${id}`, null);
@@ -275,16 +310,20 @@ async function adjustStock({ params, body: rawBody, db, ctx }) {
 
   const body = parseZod(stockMoveSchema, rawBody);
 
-  return db.transaction('rw', [db.product, db.stock_move, db.txn, db.outbox], async () => {
-    const existing = await db.product.get(id);
-    if (!existing) throw new ApiError(404, 'not_found');
+  return db.transaction(
+    'rw',
+    [db.product, db.product_image, db.stock_move, db.txn, db.outbox],
+    async () => {
+      const existing = await db.product.get(id);
+      if (!existing) throw new ApiError(404, 'not_found');
 
-    if (body.reason === 'purchase' && body.txn_id !== undefined) {
-      const existingTxn = await db.txn.get(body.txn_id);
-      if (existingTxn) {
-        return { product: toProduct(existing) };
+      if (body.reason === 'purchase' && body.txn_id !== undefined) {
+        const existingTxn = await db.txn.get(body.txn_id);
+        if (existingTxn) {
+          const product = await loadProductWithImages(db, id);
+          return { product };
+        }
       }
-    }
 
     const note = normalizeNullable(body.note);
     const moveId = ctx.newId();
@@ -345,8 +384,8 @@ async function adjustStock({ params, body: rawBody, db, ctx }) {
     }
 
     await ctx.enqueue('POST', `/products/${id}/stock`, outboxBody);
-    const updated = await db.product.get(id);
-    return { product: toProduct(updated) };
+    const product = await loadProductWithImages(db, id);
+    return { product };
   });
 }
 

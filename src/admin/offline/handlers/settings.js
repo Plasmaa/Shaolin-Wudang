@@ -7,6 +7,14 @@ const nonNegIntString = z.union([
   z.number().int().min(0).transform(String),
 ]);
 
+const deliveryChargeString = z.union([
+  z
+    .string()
+    .regex(/^\d+$/, 'Must be a non-negative integer')
+    .refine((s) => Number(s) <= 10000, 'Must be at most 10000'),
+  z.number().int().min(0).max(10000).transform(String),
+]);
+
 const updateSettingsSchema = z
   .object({
     school_name: z.string().trim().min(1).optional(),
@@ -14,6 +22,8 @@ const updateSettingsSchema = z
     school_phone: z.string().trim().max(40).optional(),
     default_monthly_fee: nonNegIntString.optional(),
     admission_fee: nonNegIntString.optional(),
+    delivery_charge_inside_dhaka: deliveryChargeString.optional(),
+    delivery_charge_outside_dhaka: deliveryChargeString.optional(),
     whatsapp_country_code: z
       .union([
         z.string().trim().regex(/^\d{1,5}$/, 'Must be 1-5 digits'),

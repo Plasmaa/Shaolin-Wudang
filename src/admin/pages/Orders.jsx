@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { get, put } from '../api.js';
+import { newId } from '../../../shared/ids';
+import { get, post, put } from '../api.js';
 import { useFmt, useLang, useT } from '../i18n/index.jsx';
 import {
   Badge,
@@ -14,6 +15,7 @@ import { waLink } from '../lib/whatsapp.js';
 import {
   getApiErrorMessage,
   invalidateMoneyQueries,
+  todayDhaka,
   useSettings,
 } from '../money/helpers.js';
 import { QueryError, QueryLoading, Toast, useToast } from '../money/components.jsx';
@@ -111,10 +113,28 @@ export default function Orders() {
   };
   const products = productsQuery.data?.items || [];
 
-  async function handleCompleteSaved(order, sale) {
+  async function handleCompleteSaved(order, sale, meta) {
     if (!sale?.id) return;
     try {
-      await put(`/orders/${order.id}`, { status: 'completed', sale_id: sale.id });
+      const deliveryCharge = Number(order.delivery_charge) || 0;
+      let deliveryTxnId = null;
+      if (deliveryCharge > 0) {
+        const { txn } = await post('/txns', {
+          id: newId(),
+          date: meta?.date || todayDhaka(),
+          direction: 'in',
+          amount: deliveryCharge,
+          category: 'delivery',
+          method: meta?.method || 'cash',
+          note: `Delivery charge - online order #${order.id}`,
+        });
+        deliveryTxnId = txn?.id ?? null;
+      }
+      await put(`/orders/${order.id}`, {
+        status: 'completed',
+        sale_id: sale.id,
+        delivery_txn_id: deliveryTxnId,
+      });
       qc.invalidateQueries({ queryKey: ['orders'] });
       qc.invalidateQueries({ queryKey: ['products'] });
       qc.invalidateQueries({ queryKey: ['sales'] });
@@ -242,7 +262,7 @@ export default function Orders() {
                   </div>
                 </div>
 
-                {/* Items */}
+                {/* Items & Subtotal / Delivery */}
                 <div className="text-xs sm:text-sm text-gray-200 space-y-1.5 pt-2 border-t border-white/10">
                   {(order.items || []).map((it) => (
                     <div key={it.id} className="flex items-center justify-between gap-2">
@@ -260,6 +280,28 @@ export default function Orders() {
                       {order.note}
                     </p>
                   )}
+                  <div className="pt-2 mt-2 border-t border-white/10 space-y-1 text-xs text-gray-300">
+                    <div className="flex items-center justify-between gap-2">
+                      <span>{t('orders.subtotal')}</span>
+                      <span className="tabular-nums">{fmtMoney(order.subtotal ?? order.total)}</span>
+                    </div>
+                    {(order.fulfillment === 'delivery' || (order.delivery_charge ?? 0) > 0) && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span>
+                          {order.delivery_zone
+                            ? t('orders.deliveryFeeLine', {
+                                zone: t(
+                                  order.delivery_zone === 'inside_dhaka'
+                                    ? 'orders.insideDhaka'
+                                    : 'orders.outsideDhaka',
+                                ),
+                              })
+                            : t('orders.deliveryFee')}
+                        </span>
+                        <span className="tabular-nums">{fmtMoney(order.delivery_charge ?? 0)}</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Total & Actions */}
@@ -327,10 +369,10 @@ export default function Orders() {
               name: it.name,
             })),
             party_id: null,
-            paid: completeTarget.total,
+            paid: completeTarget.subtotal ?? completeTarget.total,
             note: `Online order #${completeTarget.id}`,
           }}
-          onSaved={(sale) => handleCompleteSaved(completeTarget, sale)}
+          onSaved={(sale, meta) => handleCompleteSaved(completeTarget, sale, meta)}
         />
       )}
 

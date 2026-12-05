@@ -9,6 +9,7 @@ const updateOrderSchema = z
   .object({
     status: z.enum(ORDER_STATUSES),
     sale_id: clientIdSchema.nullable().optional(),
+    delivery_txn_id: clientIdSchema.nullable().optional(),
   })
   .superRefine((val, ctx) => {
     if (val.sale_id != null && val.status !== 'completed') {
@@ -16,6 +17,13 @@ const updateOrderSchema = z
         code: z.ZodIssueCode.custom,
         path: ['sale_id'],
         message: 'sale_id is only allowed when status is completed',
+      });
+    }
+    if (val.delivery_txn_id != null && val.status !== 'completed') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['delivery_txn_id'],
+        message: 'delivery_txn_id is only allowed when status is completed',
       });
     }
   });
@@ -32,10 +40,14 @@ function toOrder(row, items) {
     customer_name: row.customer_name,
     phone: row.phone,
     fulfillment: row.fulfillment,
+    delivery_zone: row.delivery_zone ?? null,
+    delivery_charge: row.delivery_charge ?? 0,
+    subtotal: row.subtotal ?? 0,
     address: row.address ?? null,
     note: row.note ?? null,
     total: row.total,
     sale_id: row.sale_id ?? null,
+    delivery_txn_id: row.delivery_txn_id ?? null,
     created_at: row.created_at,
     items,
   };
@@ -106,10 +118,18 @@ async function updateOrder({ params, body: rawBody, db, ctx }) {
           : (existing.sale_id ?? null)
         : null;
 
+    const nextDeliveryTxnId =
+      body.status === 'completed'
+        ? body.delivery_txn_id !== undefined
+          ? body.delivery_txn_id
+          : (existing.delivery_txn_id ?? null)
+        : null;
+
     const updated = {
       ...existing,
       status: body.status,
       sale_id: nextSaleId,
+      delivery_txn_id: nextDeliveryTxnId,
       updated_at: nowSqlUtc(),
       _op: ctx.opId,
     };

@@ -5,6 +5,8 @@ import Footer from './components/Footer';
 import Home from './pages/Home';
 import About from './pages/About';
 import Shop from './pages/Shop';
+import ShopProduct from './pages/ShopProduct';
+import ShopCheckout from './pages/ShopCheckout';
 import UpdatePrompt from './pwa/UpdatePrompt';
 
 const AdminApp = lazy(() => import('./admin/AdminApp.jsx'));
@@ -36,6 +38,8 @@ function App() {
             <Route path="/" element={<Home />} />
             <Route path="/about" element={<About />} />
             <Route path="/shop" element={<Shop />} />
+            <Route path="/shop/p/:id" element={<ShopProduct />} />
+            <Route path="/shop/checkout" element={<ShopCheckout />} />
           </Route>
           <Route
             path="/admin/*"

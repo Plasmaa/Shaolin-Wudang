@@ -13,6 +13,7 @@
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "create-admin": "node scripts/create-admin.mjs",
+    "backup-to-sql": "node scripts/backup-to-sql.mjs",
     "publish:apk": "node scripts/publish-apk.mjs"
   },
   "dependencies": {
