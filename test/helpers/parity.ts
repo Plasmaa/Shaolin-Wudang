@@ -27,6 +27,36 @@ export function normalize(v: Json): Json {
   return v;
 }
 
+const SQL_TS = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+const TS_KEYS = new Set(['created_at', 'updated_at']);
+
+/**
+ * Server timestamps come from SQLite datetime('now'), local ones from the handler's clock, so the
+ * two can straddle a second boundary. Where both sides hold a SQL datetime under a created_at /
+ * updated_at key and differ by at most 5 s, copy the server value onto the local one before
+ * comparing. Anything else (a missing field, a wrong format, a real drift) still fails.
+ */
+export function alignTimestamps(local: Json, server: Json): Json {
+  if (Array.isArray(local) && Array.isArray(server)) {
+    return local.map((v, i) => alignTimestamps(v, server[i]));
+  }
+  if (local && server && typeof local === 'object' && typeof server === 'object') {
+    const out: Json = {};
+    for (const k of Object.keys(local)) {
+      const lv = local[k];
+      const sv = server[k];
+      if (TS_KEYS.has(k) && typeof lv === 'string' && typeof sv === 'string' && SQL_TS.test(lv) && SQL_TS.test(sv)) {
+        const drift = Math.abs(Date.parse(lv.replace(' ', 'T') + 'Z') - Date.parse(sv.replace(' ', 'T') + 'Z'));
+        out[k] = drift <= 5000 ? sv : lv;
+      } else {
+        out[k] = alignTimestamps(lv, sv);
+      }
+    }
+    return out;
+  }
+  return local;
+}
+
 export async function setupParity(username: string) {
   const password = 'parity-pass-123';
   const { hash, salt, iterations } = await hashPassword(password);
@@ -84,7 +114,9 @@ export async function setupParity(username: string) {
     if (s.status >= 400) {
       expect(localJson.error, `${method} ${path} error code`).toBe(s.json.error);
     } else {
-      expect(normalize(localJson), `${method} ${path} body`).toEqual(normalize(s.json));
+      expect(normalize(alignTimestamps(localJson, s.json)), `${method} ${path} body`).toEqual(
+        normalize(s.json),
+      );
     }
     return s.json;
   }
