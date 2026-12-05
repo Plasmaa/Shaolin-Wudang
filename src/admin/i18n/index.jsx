@@ -8,7 +8,6 @@ import documents from './documents.js';
 import receipt from './receipt.js';
 import shop from './shop.js';
 import trash from './trash.js';
-import account from './account.js';
 
 const STORAGE_KEY = 'admin.lang';
 
@@ -49,7 +48,6 @@ const DICTIONARIES = {
     ...receipt.en,
     ...shop.en,
     ...trash.en,
-    ...account.en,
   },
   bn: {
     ...common.bn,
@@ -60,7 +58,6 @@ const DICTIONARIES = {
     ...receipt.bn,
     ...shop.bn,
     ...trash.bn,
-    ...account.bn,
   },
 };
 

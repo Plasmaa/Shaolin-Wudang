@@ -7,7 +7,6 @@ import { Badge, Button, Card, Modal, PageHeader } from '../components/ui.jsx';
 import { logoutAndReset } from '../offline/runtime.js';
 import { useSyncStatus } from '../offline/status.js';
 import { pendingCount, syncNow } from '../offline/sync.js';
-import { useIsOwner } from '../useRole.js';
 
 const MORE_ITEMS = [
   { to: '/admin/cashbook', key: 'nav.cashbook', icon: 'fa-solid fa-money-bill-transfer' },
@@ -17,7 +16,6 @@ const MORE_ITEMS = [
   { to: '/admin/belts', key: 'nav.belts', icon: 'fa-solid fa-award' },
   { to: '/admin/settings', key: 'nav.settings', icon: 'fa-solid fa-gear' },
   { to: '/admin/trash', key: 'nav.trash', icon: 'fa-solid fa-trash-can-arrow-up' },
-  { to: '/admin/account', key: 'nav.ownerTools', icon: 'fa-solid fa-user-shield', ownerOnly: true },
   { to: '/admin/sync', key: 'nav.sync', icon: 'fa-solid fa-arrows-rotate', showPendingBadge: true },
 ];
 
@@ -27,7 +25,6 @@ export default function More() {
   const { lang, toggleLang } = useLang();
   const queryClient = useQueryClient();
   const { pending, failed } = useSyncStatus();
-  const isOwner = useIsOwner();
 
   const ordersCountQuery = useQuery({
     queryKey: ['orders', 'new'],
@@ -74,7 +71,7 @@ export default function More() {
       <PageHeader title={t('nav.more')} />
 
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-6">
-        {MORE_ITEMS.filter((item) => !item.ownerOnly || isOwner).map((item) => (
+        {MORE_ITEMS.map((item) => (
           <Link key={item.to} to={item.to} className="block">
             <Card className="relative hover:border-shaolin-gold/50 transition-colors flex flex-col items-center justify-center text-center min-h-28 gap-2">
               {item.showPendingBadge && (pending > 0 || failed > 0) && (

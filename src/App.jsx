@@ -10,6 +10,7 @@ import ShopCheckout from './pages/ShopCheckout';
 import UpdatePrompt from './pwa/UpdatePrompt';
 
 const AdminApp = lazy(() => import('./admin/AdminApp.jsx'));
+const OwnerApp = lazy(() => import('./owner/OwnerApp.jsx'));
 
 function PublicLayout() {
   return (
@@ -46,6 +47,14 @@ function App() {
             element={
               <Suspense fallback={<AdminFallback />}>
                 <AdminApp />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/owner/*"
+            element={
+              <Suspense fallback={<AdminFallback />}>
+                <OwnerApp />
               </Suspense>
             }
           />
